@@ -1,0 +1,366 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-09",
+  "models": [
+    {
+      "id": "bandit-v2-int8",
+      "name": "Bandit v2 (INT8)",
+      "version": "1.0.0",
+      "task": "clean-media",
+      "engine": "onnx",
+      "description": "Splits dialogue, music and sound effects. Fast, 48 kHz, and produces a clean dialogue + effects mix.",
+      "homepage": "https://github.com/marcomorosi06/FFmpegGUI/releases/tag/bandit-int8-onnx-1",
+      "download_page": "https://github.com/marcomorosi06/FFmpegGUI/releases/tag/bandit-int8-onnx-1",
+      "license": "CC BY-SA 4.0",
+      "files": [
+        {
+          "name": "bandit-v2-multi-int8.onnx",
+          "url": "https://github.com/marcomorosi06/FFmpegGUI/releases/download/bandit-int8-onnx-1/bandit-v2-multi-int8.onnx",
+          "sha256": "3a4a054b8e07c553d5f19f9f72ad52a1d5049c6355e0512f33b9e2f5ae7579a9",
+          "size_bytes": 40260047
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "android-arm64",
+          "android-x86_64",
+          "linux-x86_64",
+          "windows-x86_64"
+        ],
+        "min_ram_mb": 2560,
+        "recommended_ram_mb": 4096,
+        "min_free_disk_mb": 128,
+        "cpu_features": [],
+        "estimated_rtf": 1.5,
+        "stems": [
+          "dialogue",
+          "music",
+          "effects",
+          "clean"
+        ]
+      },
+      "quality": 4,
+      "speed": 4,
+      "tags": [
+        "recommended",
+        "cpu",
+        "48khz"
+      ]
+    },
+    {
+      "id": "demucs-v4-htdemucs-onnx",
+      "name": "Demucs v4 (HTDemucs ONNX)",
+      "version": "4.0.0",
+      "task": "music-4stem",
+      "engine": "onnx",
+      "description": "Best quality-per-resource 4-stem music separator: vocals, drums, bass and other. For desktop machines with at least 6 GB free RAM.",
+      "homepage": "https://github.com/facebookresearch/demucs",
+      "download_page": "https://huggingface.co/MrCitron/demucs-v4-onnx",
+      "license": "CC BY-NC 4.0 (model conversion)",
+      "files": [
+        {
+          "name": "htdemucs.onnx",
+          "url": "https://huggingface.co/MrCitron/demucs-v4-onnx/resolve/main/htdemucs.onnx",
+          "sha256": "7ed6e26883845a16a6d170069a4ff99b8410c2a64d0a2570ed0eb852eea234a2",
+          "size_bytes": 302899058
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "windows-x86_64",
+          "linux-x86_64"
+        ],
+        "min_ram_mb": 5120,
+        "recommended_ram_mb": 6144,
+        "min_free_disk_mb": 512,
+        "cpu_features": [
+          "avx2"
+        ],
+        "estimated_rtf": 2.0,
+        "stems": [
+          "vocals",
+          "drums",
+          "bass",
+          "other"
+        ]
+      },
+      "quality": 5,
+      "speed": 3,
+      "tags": [
+        "recommended",
+        "desktop"
+      ]
+    },
+    {
+      "id": "umxl-4stem-onnx",
+      "name": "Open-Unmix XL (4-stem ONNX)",
+      "version": "1.0.0",
+      "task": "music-4stem",
+      "engine": "onnx",
+      "description": "Light 4-stem separator for low-power machines and phones. Lower quality than Demucs, but much lighter and faster.",
+      "homepage": "https://github.com/sigsep/open-unmix-pytorch",
+      "download_page": "https://huggingface.co/chinedudave06/demucs-onnx",
+      "license": "MIT",
+      "files": [
+        {
+          "name": "umxl_vocals.onnx",
+          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_vocals.onnx",
+          "sha256": "da6c48a21f1231eef0ea61dc00e8e4c6e5c29d37f86685323d68de1e6836c4cb",
+          "size_bytes": 113115263
+        },
+        {
+          "name": "umxl_drums.onnx",
+          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_drums.onnx",
+          "sha256": "541a16016066a499a6df2d18dfb2c34e32e2ce2fdbaaf079febca472094512fa",
+          "size_bytes": 113115263
+        },
+        {
+          "name": "umxl_bass.onnx",
+          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_bass.onnx",
+          "sha256": "7a33d2896c659ae7cd292e070cb8872a69d2b7f36fc2bd21a6ff92ada79dbd42",
+          "size_bytes": 113115263
+        },
+        {
+          "name": "umxl_other.onnx",
+          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_other.onnx",
+          "sha256": "bddc5b3a3117934c5185baa6bf14266d2d164f8b3419259701472268f2bdff20",
+          "size_bytes": 113115263
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "android-arm64",
+          "android-x86_64",
+          "linux-x86_64",
+          "windows-x86_64"
+        ],
+        "min_ram_mb": 2048,
+        "recommended_ram_mb": 3072,
+        "min_free_disk_mb": 600,
+        "cpu_features": [],
+        "estimated_rtf": 1.0,
+        "stems": [
+          "vocals",
+          "drums",
+          "bass",
+          "other"
+        ]
+      },
+      "quality": 3,
+      "speed": 4,
+      "tags": [
+        "light",
+        "mobile"
+      ]
+    },
+    {
+      "id": "deepfilternet3",
+      "name": "DeepFilterNet3",
+      "version": "3.0.0",
+      "task": "denoise",
+      "engine": "native",
+      "description": "Real-time speech denoise and enhancement. Very small and fast, dual MIT/Apache licensed.",
+      "homepage": "https://github.com/Rikorose/DeepFilterNet",
+      "download_page": "https://github.com/Rikorose/DeepFilterNet",
+      "license": "MIT OR Apache-2.0",
+      "files": [
+        {
+          "name": "DeepFilterNet3.zip",
+          "url": "https://github.com/Rikorose/DeepFilterNet/raw/main/models/DeepFilterNet3.zip",
+          "sha256": "49c52edc8947ae1f9bf50d81530beaf3a2c3245aeaf34b6f31ff535cd22284d2",
+          "size_bytes": 7986207
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "android-arm64",
+          "android-x86_64",
+          "linux-x86_64",
+          "windows-x86_64"
+        ],
+        "min_ram_mb": 512,
+        "recommended_ram_mb": 1024,
+        "min_free_disk_mb": 32,
+        "cpu_features": [],
+        "estimated_rtf": 0.1,
+        "stems": [
+          "enhanced"
+        ]
+      },
+      "quality": 4,
+      "speed": 5,
+      "tags": [
+        "recommended",
+        "light",
+        "realtime"
+      ]
+    },
+    {
+      "id": "whisper-tiny-en",
+      "name": "Whisper Tiny (English)",
+      "version": "1.0.0",
+      "task": "transcription",
+      "engine": "whisper",
+      "description": "Fast English speech-to-text for notes, subtitles and search.",
+      "homepage": "https://github.com/ggerganov/whisper.cpp",
+      "download_page": "https://huggingface.co/ggerganov/whisper.cpp",
+      "license": "MIT",
+      "files": [
+        {
+          "name": "ggml-tiny.en.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+          "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+          "size_bytes": 77704715
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "android-arm64",
+          "android-x86_64",
+          "linux-x86_64",
+          "windows-x86_64"
+        ],
+        "min_ram_mb": 512,
+        "recommended_ram_mb": 1024,
+        "min_free_disk_mb": 128,
+        "cpu_features": [],
+        "estimated_rtf": 0.5,
+        "stems": [
+          "text"
+        ]
+      },
+      "quality": 3,
+      "speed": 5,
+      "tags": [
+        "light",
+        "english"
+      ]
+    },
+    {
+      "id": "whisper-base-en",
+      "name": "Whisper Base (English)",
+      "version": "1.0.0",
+      "task": "transcription",
+      "engine": "whisper",
+      "description": "Better English accuracy than Tiny, still comfortable on a low-power CPU.",
+      "homepage": "https://github.com/ggerganov/whisper.cpp",
+      "download_page": "https://huggingface.co/ggerganov/whisper.cpp",
+      "license": "MIT",
+      "files": [
+        {
+          "name": "ggml-base.en.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+          "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+          "size_bytes": 147964211
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "android-arm64",
+          "android-x86_64",
+          "linux-x86_64",
+          "windows-x86_64"
+        ],
+        "min_ram_mb": 1024,
+        "recommended_ram_mb": 2048,
+        "min_free_disk_mb": 256,
+        "cpu_features": [],
+        "estimated_rtf": 1.0,
+        "stems": [
+          "text"
+        ]
+      },
+      "quality": 4,
+      "speed": 4,
+      "tags": [
+        "recommended",
+        "english"
+      ]
+    },
+    {
+      "id": "sam-audio-small-q8",
+      "name": "SAM Audio Small (Q8)",
+      "version": "1.0.0",
+      "task": "text-prompt-separation",
+      "engine": "gguf",
+      "description": "Isolate any sound with a text prompt (\"man speaking\", \"thunder\"). Runs through audio.cpp. Heavy for an 8 GB machine.",
+      "homepage": "https://github.com/facebookresearch/sam-audio",
+      "download_page": "https://huggingface.co/audio-cpp/SAM-Audio-GGUF",
+      "license": "SAM License",
+      "files": [
+        {
+          "name": "sam-audio-small-q8_0.gguf",
+          "url": "https://huggingface.co/audio-cpp/SAM-Audio-GGUF/resolve/main/sam-audio-small-q8_0.gguf",
+          "sha256": "82e7aaf7b8c458f67183a4924950dbb10ad1979a9c057f1a906c79752a4ba243",
+          "size_bytes": 2379290272
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "windows-x86_64",
+          "linux-x86_64"
+        ],
+        "min_ram_mb": 6144,
+        "recommended_ram_mb": 8192,
+        "min_free_disk_mb": 3072,
+        "cpu_features": [
+          "avx2"
+        ],
+        "estimated_rtf": 5.2,
+        "stems": [
+          "target",
+          "residual"
+        ]
+      },
+      "quality": 4,
+      "speed": 2,
+      "tags": [
+        "advanced",
+        "heavy"
+      ]
+    },
+    {
+      "id": "sam-audio-large-q8",
+      "name": "SAM Audio Large (Q8)",
+      "version": "1.0.0",
+      "task": "text-prompt-separation",
+      "engine": "gguf",
+      "description": "Highest quality text-prompted isolation, but needs about 8 GB free RAM and is very slow on CPU. Not for 8 GB machines.",
+      "homepage": "https://github.com/facebookresearch/sam-audio",
+      "download_page": "https://huggingface.co/audio-cpp/SAM-Audio-GGUF",
+      "license": "SAM License",
+      "files": [
+        {
+          "name": "sam-audio-large-q8_0.gguf",
+          "url": "https://huggingface.co/audio-cpp/SAM-Audio-GGUF/resolve/main/sam-audio-large-q8_0.gguf",
+          "sha256": "2ff2d4599da19353105156582f995aa433899450c27e0274f0e45cc51369abf3",
+          "size_bytes": 5029984064
+        }
+      ],
+      "requirements": {
+        "platforms": [
+          "windows-x86_64",
+          "linux-x86_64"
+        ],
+        "min_ram_mb": 12288,
+        "recommended_ram_mb": 16384,
+        "min_free_disk_mb": 6144,
+        "cpu_features": [
+          "avx2"
+        ],
+        "estimated_rtf": 14.7,
+        "stems": [
+          "target",
+          "residual"
+        ]
+      },
+      "quality": 5,
+      "speed": 1,
+      "tags": [
+        "advanced",
+        "heavy",
+        "not-for-8gb"
+      ]
+    }
+  ]
+}

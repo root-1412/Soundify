@@ -1,1 +1,23 @@
 safe to delete/
+.serena/
+target/
+dist/
+node_modules/
+.tauri/
+models/
+*.onnx
+*.gguf
+*.bin
+
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/dist/
+apps/desktop/node_modules/
+
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/android/.idea/
+*.apk
+*.aab

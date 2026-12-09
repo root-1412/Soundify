@@ -1,0 +1,229 @@
+//! End-to-end Bandit v2 separation.
+//!
+//! The pipeline processes stereo audio in overlapping chunks (6 s with 1 s
+//! overlap by default), runs the model per channel, reconstructs dialogue,
+//! music and effects, and writes WAV files.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+
+use crate::bandit::BanditModel;
+use crate::stft::{fade_window, Stft};
+use crate::wav::{self, Audio};
+
+pub const SAMPLE_RATE: u32 = 48_000;
+
+#[derive(Debug, Clone)]
+pub struct SeparationOptions {
+    pub threads: usize,
+    pub chunk_seconds: f64,
+    pub overlap_seconds: f64,
+}
+
+impl Default for SeparationOptions {
+    fn default() -> Self {
+        SeparationOptions {
+            threads: 4,
+            chunk_seconds: 6.0,
+            overlap_seconds: 1.0,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SeparationResult {
+    pub dialogue: Audio,
+    pub music: Audio,
+    pub effects: Audio,
+    pub clean: Audio,
+    pub output_dir: PathBuf,
+}
+
+/// Separate a 48 kHz WAV into dialogue, music, effects and a clean mix.
+///
+/// `progress` receives `(fraction, stage)` as work advances.
+pub fn separate_file<F>(
+    model_path: &Path,
+    input_path: &Path,
+    output_dir: &Path,
+    options: &SeparationOptions,
+    progress: &mut F,
+) -> Result<SeparationResult>
+where
+    F: FnMut(f32, &str),
+{
+    let input = wav::read_wav(input_path)
+        .with_context(|| format!("could not read {}", input_path.display()))?;
+    if input.sample_rate != SAMPLE_RATE {
+        bail!(
+            "Bandit expects 48 kHz audio, got {} Hz. Convert the file first (FFmpeg: -ar 48000).",
+            input.sample_rate
+        );
+    }
+
+    let stereo = input.stereo()?;
+    let channels = stereo.channel_count();
+    let stft = Stft::new(2048, 512);
+    let chunk = (options.chunk_seconds * SAMPLE_RATE as f64).round() as usize;
+    let overlap = (options.overlap_seconds * SAMPLE_RATE as f64).round() as usize;
+    if chunk == 0 || overlap >= chunk {
+        bail!("overlap must be smaller than the chunk size");
+    }
+
+    let mut model = BanditModel::load(model_path, options.threads)?;
+
+    let mut dialogue_channels = Vec::with_capacity(channels);
+    let mut music_channels = Vec::with_capacity(channels);
+    let mut effects_channels = Vec::with_capacity(channels);
+
+    for (channel_index, source) in stereo.channels.iter().enumerate() {
+        let (dialogue, music, effects) = separate_channel(
+            &mut model,
+            &stft,
+            source,
+            chunk,
+            overlap,
+            &mut |fraction, stage| {
+                let overall = (channel_index as f32 + fraction) / channels as f32;
+                progress(overall, stage);
+            },
+        )?;
+        dialogue_channels.push(dialogue);
+        music_channels.push(music);
+        effects_channels.push(effects);
+    }
+
+    let dialogue = Audio::from_channels(SAMPLE_RATE, dialogue_channels)?;
+    let music = Audio::from_channels(SAMPLE_RATE, music_channels)?;
+    let effects = Audio::from_channels(SAMPLE_RATE, effects_channels)?;
+
+    let clean_channels: Vec<Vec<f32>> = dialogue
+        .channels
+        .iter()
+        .zip(effects.channels.iter())
+        .map(|(dialogue, effects)| {
+            dialogue
+                .iter()
+                .zip(effects.iter())
+                .map(|(voice, effects)| voice + effects)
+                .collect()
+        })
+        .collect();
+    let clean = Audio::from_channels(SAMPLE_RATE, clean_channels)?;
+
+    std::fs::create_dir_all(output_dir)
+        .with_context(|| format!("could not create {}", output_dir.display()))?;
+    // Stems keep 6 dB of headroom, like the old app.
+    wav::write_pcm16(&output_dir.join("dialogue.wav"), &dialogue, 0.5)?;
+    wav::write_pcm16(&output_dir.join("music.wav"), &music, 0.5)?;
+    wav::write_pcm16(&output_dir.join("effects.wav"), &effects, 0.5)?;
+    wav::write_f32(&output_dir.join("clean.wav"), &clean, 1.0)?;
+
+    Ok(SeparationResult {
+        dialogue,
+        music,
+        effects,
+        clean,
+        output_dir: output_dir.to_path_buf(),
+    })
+}
+
+fn separate_channel(
+    model: &mut BanditModel,
+    stft: &Stft,
+    source: &[f32],
+    chunk: usize,
+    overlap: usize,
+    progress: &mut dyn FnMut(f32, &str),
+) -> Result<(Vec<f32>, Vec<f32>, Vec<f32>)> {
+    let n = source.len();
+    if n == 0 {
+        bail!("audio channel is empty");
+    }
+
+    let hop = chunk - overlap;
+    let chunk_count = ((n + hop - 1) / hop).max(1);
+
+    let mut dialogue = vec![0f32; n];
+    let mut music = vec![0f32; n];
+    let mut effects = vec![0f32; n];
+    let mut weight = vec![0f32; n];
+
+    let mut start = 0usize;
+    let mut index = 0usize;
+    while start < n {
+        let end = (start + chunk).min(n);
+        let length = end - start;
+        let padded_length = length.max(stft.n_fft());
+        let fade_in = if start > 0 { overlap.min(length) } else { 0 };
+        let fade_out = if end < n { overlap.min(length) } else { 0 };
+        let fade = fade_window(length, fade_in, fade_out);
+
+        let mut segment = vec![0f32; padded_length];
+        segment[..length].copy_from_slice(&source[start..end]);
+
+        let spec = stft.forward(&segment);
+        let masks = model.run(&spec, stft.model_scale())?;
+        let mask_len = spec.bins * spec.frames * 2;
+
+        for stem in 0..3 {
+            let offset = stem * mask_len;
+            let mask = &masks[offset..offset + mask_len];
+            let samples = stft.inverse(&spec, mask, padded_length);
+            let target = match stem {
+                0 => &mut dialogue,
+                1 => &mut music,
+                _ => &mut effects,
+            };
+            for i in 0..length {
+                target[start + i] += samples[i] * fade[i];
+            }
+        }
+
+        for i in 0..length {
+            weight[start + i] += fade[i];
+        }
+
+        index += 1;
+        progress(
+            index as f32 / chunk_count as f32,
+            &format!("chunk {index} of {chunk_count}"),
+        );
+        start += hop;
+    }
+
+    for i in 0..n {
+        let w = weight[i];
+        if w > 1e-8 {
+            dialogue[i] /= w;
+            music[i] /= w;
+            effects[i] /= w;
+        }
+    }
+
+    Ok((dialogue, music, effects))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_48k_input() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("44k.wav");
+        let audio = Audio::from_channels(44_100, vec![vec![0f32; 4800]]).unwrap();
+        wav::write_pcm16(&input, &audio, 1.0).unwrap();
+
+        let result = separate_file(
+            Path::new("missing.onnx"),
+            &input,
+            directory.path(),
+            &SeparationOptions::default(),
+            &mut |_, _| {},
+        );
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("48 kHz"));
+    }
+}

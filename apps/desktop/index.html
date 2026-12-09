@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="mint">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Soundify</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </span>
+          <div>
+            <h1>Soundify</h1>
+            <p>Local audio studio · bring your own model</p>
+          </div>
+        </div>
+
+        <nav class="tabs" id="tabs" aria-label="Sections">
+          <button class="tab active" data-tab="models" type="button">Models</button>
+          <button class="tab" data-tab="studio" type="button">Studio</button>
+          <button class="tab" data-tab="installed" type="button">Installed</button>
+          <button class="tab" data-tab="settings" type="button">Settings</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="ghost hidden" id="update-button" title="Update available" type="button">Update</button>
+          <button class="ghost" id="check-update-button" title="Check GitHub for a new version" type="button">Check updates</button>
+          <button class="ghost icon-button" id="settings-button" title="Settings" aria-label="Settings" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.64 1.04 1.25 1.04H21a2 2 0 1 1 0 4h-.09c-.61 0-1.11.44-1.25 1.04Z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="tab-panel" data-panel="models">
+          <section class="panel" id="device-panel">
+            <div class="panel-heading">
+              <h2>This device</h2>
+              <span class="muted" id="device-platform">detecting…</span>
+            </div>
+            <div class="stat-grid" id="device-stats"></div>
+            <p class="muted small" id="device-note"></p>
+          </section>
+
+          <section class="section-heading">
+            <div>
+              <h2>Recommended for this device</h2>
+              <p class="muted">Models are optional. Soundify suggests the best fit; you install what you choose.</p>
+            </div>
+          </section>
+
+          <section class="task-grid" id="task-grid"></section>
+        </section>
+
+        <section class="tab-panel hidden" data-panel="studio">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Studio · Clean Media</h2>
+              <span class="muted" id="studio-engine">Bandit v2</span>
+            </div>
+            <p class="muted small">
+              Choose an audio or video file. Soundify extracts the audio, separates dialogue / music / effects,
+              and writes four WAV files.
+            </p>
+
+            <div class="studio-grid">
+              <div class="studio-field">
+                <span class="stat-label">Source file</span>
+                <span class="studio-value" id="studio-file">No file selected</span>
+                <button class="secondary" id="studio-pick" type="button">Choose file</button>
+              </div>
+              <div class="studio-field">
+                <span class="stat-label">Model</span>
+                <select class="studio-select" id="studio-model"></select>
+                <span class="muted tiny" id="studio-model-note"></span>
+                <button class="ghost hidden" id="studio-go-models" type="button">Install a model</button>
+              </div>
+            </div>
+
+            <div class="studio-actions">
+              <button class="primary" id="studio-run" type="button">Separate</button>
+              <span class="muted tiny" id="studio-status">Choose a file</span>
+            </div>
+
+            <div class="progress-track">
+              <div class="progress-fill" id="studio-progress"></div>
+            </div>
+
+            <div class="studio-result" id="studio-result"></div>
+          </section>
+        </section>
+
+        <section class="tab-panel hidden" data-panel="installed">
+          <section class="panel" id="installed-panel">
+            <div class="panel-heading">
+              <h2>Installed models</h2>
+              <span class="muted" id="installed-count">0</span>
+            </div>
+            <div id="installed-list" class="installed-list"></div>
+          </section>
+        </section>
+
+        <section class="tab-panel hidden" data-panel="settings">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Appearance</h2>
+              <span class="muted" id="theme-summary"></span>
+            </div>
+
+            <div class="setting-block">
+              <h3>Theme</h3>
+              <p class="muted small">Pick the surface that suits your desk. Changes apply immediately.</p>
+              <div class="theme-grid" id="theme-options"></div>
+            </div>
+
+            <div class="setting-block">
+              <h3>Accent</h3>
+              <p class="muted small">Used for the primary buttons, waveform mark and selected states.</p>
+              <div class="accent-row" id="accent-options"></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>About</h2>
+              <span class="muted">Soundify desktop</span>
+            </div>
+            <div class="about-grid">
+              <div><span class="muted small">Version</span><strong>0.1.0</strong></div>
+              <div><span class="muted small">Catalog</span><strong id="about-catalog">—</strong></div>
+              <div><span class="muted small">Updates</span><strong>GitHub Releases</strong></div>
+            </div>
+            <p class="muted small about-note">No telemetry. Audio and models stay on this machine.</p>
+          </section>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>No telemetry. Audio and models stay on this machine.</span>
+        <span id="catalog-stamp" class="muted"></span>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

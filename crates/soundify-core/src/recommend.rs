@@ -1,0 +1,326 @@
+//! Turns a hardware profile plus the catalog into a ranked recommendation.
+
+use serde::{Deserialize, Serialize};
+
+use crate::catalog::{ModelCatalog, ModelEntry, Task};
+use crate::hardware::HardwareProfile;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    /// The best overall choice for this device and task.
+    Recommended,
+    /// The quickest option that still fits.
+    Fastest,
+    /// The highest quality option that still fits.
+    BestQuality,
+    /// Works, but is not the best choice.
+    Compatible,
+    /// Does not fit the device.
+    NotRecommended,
+}
+
+impl Verdict {
+    pub fn label(self) -> &'static str {
+        match self {
+            Verdict::Recommended => "Recommended",
+            Verdict::Fastest => "Fastest",
+            Verdict::BestQuality => "Best quality",
+            Verdict::Compatible => "Compatible",
+            Verdict::NotRecommended => "Not recommended",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Recommendation {
+    pub model: ModelEntry,
+    pub verdict: Verdict,
+    pub score: f32,
+    pub reasons: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+impl Recommendation {
+    pub fn is_usable(&self) -> bool {
+        self.verdict != Verdict::NotRecommended
+    }
+}
+
+pub struct Recommender;
+
+impl Recommender {
+    /// Rank every model for `task` on `hardware`.
+    ///
+    /// The result is sorted: usable models first (best score first), then
+    /// models that do not fit with the reason they were rejected.
+    pub fn evaluate(
+        catalog: &ModelCatalog,
+        hardware: &HardwareProfile,
+        task: Task,
+    ) -> Vec<Recommendation> {
+        let mut recommendations: Vec<Recommendation> = catalog
+            .for_task(task)
+            .map(|model| evaluate_model(model, hardware))
+            .collect();
+
+        recommendations.sort_by(|a, b| {
+            let usable = b.is_usable().cmp(&a.is_usable());
+            usable.then(
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
+        });
+
+        assign_verdicts(&mut recommendations);
+        recommendations
+    }
+
+    /// The single best usable model for `task`, if any.
+    pub fn best(
+        catalog: &ModelCatalog,
+        hardware: &HardwareProfile,
+        task: Task,
+    ) -> Option<Recommendation> {
+        Self::evaluate(catalog, hardware, task)
+            .into_iter()
+            .find(Recommendation::is_usable)
+    }
+
+    /// Recommendations for every task present in the catalog.
+    pub fn all(
+        catalog: &ModelCatalog,
+        hardware: &HardwareProfile,
+    ) -> Vec<(Task, Vec<Recommendation>)> {
+        catalog
+            .tasks()
+            .into_iter()
+            .map(|task| (task, Self::evaluate(catalog, hardware, task)))
+            .collect()
+    }
+}
+
+fn evaluate_model(model: &ModelEntry, hardware: &HardwareProfile) -> Recommendation {
+    let mut reasons = Vec::new();
+    let mut warnings = Vec::new();
+    let requirements = &model.requirements;
+
+    if !model.supports_platform(hardware) {
+        reasons.push(format!(
+            "not available for {}{}",
+            hardware.platform_key(),
+            if requirements.platforms.is_empty() {
+                String::new()
+            } else {
+                format!(" (supported: {})", requirements.platforms.join(", "))
+            }
+        ));
+        return Recommendation {
+            model: model.clone(),
+            verdict: Verdict::NotRecommended,
+            score: 0.0,
+            reasons,
+            warnings,
+        };
+    }
+
+    if hardware.total_ram_mb < requirements.min_ram_mb {
+        reasons.push(format!(
+            "needs at least {} MB RAM (this device has {})",
+            requirements.min_ram_mb, hardware.total_ram_mb
+        ));
+    }
+
+    if hardware.free_disk_mb < requirements.min_free_disk_mb {
+        reasons.push(format!(
+            "needs at least {} MB free disk (this device has {})",
+            requirements.min_free_disk_mb, hardware.free_disk_mb
+        ));
+    }
+
+    if !reasons.is_empty() {
+        return Recommendation {
+            model: model.clone(),
+            verdict: Verdict::NotRecommended,
+            score: 0.0,
+            reasons,
+            warnings,
+        };
+    }
+
+    // Soft checks: the model will run, but the experience may be worse.
+    if requirements.recommended_ram_mb > hardware.available_ram_mb {
+        warnings.push(format!(
+            "close other apps first: {} MB free, {} MB recommended",
+            hardware.available_ram_mb, requirements.recommended_ram_mb
+        ));
+    }
+
+    for feature in &requirements.cpu_features {
+        let available = match feature.as_str() {
+            "avx2" => hardware.cpu_features.avx2,
+            "avx512f" => hardware.cpu_features.avx512f,
+            "fma" => hardware.cpu_features.fma,
+            "neon" => hardware.cpu_features.neon,
+            _ => true,
+        };
+        if !available {
+            warnings.push(format!("CPU lacks {feature}; inference will be slower"));
+        }
+    }
+
+    if requirements.estimated_rtf >= 4.0 {
+        warnings.push(format!(
+            "slow on this class of CPU (about {:.1}x real time)",
+            requirements.estimated_rtf
+        ));
+    }
+
+    let ram_fit = if hardware.total_ram_mb >= requirements.recommended_ram_mb {
+        2.0
+    } else if hardware.total_ram_mb >= requirements.min_ram_mb {
+        1.0
+    } else {
+        0.0
+    };
+
+    let score = f32::from(model.quality) * 2.0
+        + f32::from(model.speed)
+        + ram_fit
+        + if model.tags.iter().any(|tag| tag.as_str() == "recommended") {
+            0.5
+        } else {
+            0.0
+        }
+        - warnings.len() as f32 * 0.75;
+
+    reasons.push(format!(
+        "fits: {} MB download, from {} MB RAM",
+        model.total_size_mb(),
+        requirements.min_ram_mb
+    ));
+    if requirements.estimated_rtf > 0.0 {
+        reasons.push(format!(
+            "about {:.1} min for a 4-minute file",
+            (240.0 * requirements.estimated_rtf) / 60.0
+        ));
+    }
+    if !requirements.stems.is_empty() {
+        reasons.push(format!("stems: {}", requirements.stems.join(", ")));
+    }
+
+    Recommendation {
+        model: model.clone(),
+        verdict: Verdict::Compatible,
+        score,
+        reasons,
+        warnings,
+    }
+}
+
+fn assign_verdicts(recommendations: &mut [Recommendation]) {
+    let usable_indices: Vec<usize> = recommendations
+        .iter()
+        .enumerate()
+        .filter(|(_, recommendation)| recommendation.is_usable())
+        .map(|(index, _)| index)
+        .collect();
+
+    if usable_indices.is_empty() {
+        return;
+    }
+
+    let best_score_index = *usable_indices
+        .iter()
+        .max_by(|a, b| {
+            recommendations[**a]
+                .score
+                .partial_cmp(&recommendations[**b].score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .expect("usable_indices is not empty");
+
+    recommendations[best_score_index].verdict = Verdict::Recommended;
+
+    let fastest_index = *usable_indices
+        .iter()
+        .max_by_key(|index| recommendations[**index].model.speed)
+        .expect("usable_indices is not empty");
+    if fastest_index != best_score_index {
+        recommendations[fastest_index].verdict = Verdict::Fastest;
+    }
+
+    let best_quality_index = *usable_indices
+        .iter()
+        .max_by_key(|index| recommendations[**index].model.quality)
+        .expect("usable_indices is not empty");
+    if best_quality_index != best_score_index && best_quality_index != fastest_index {
+        recommendations[best_quality_index].verdict = Verdict::BestQuality;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hardware::CpuFeatures;
+
+    fn device(total_ram_mb: u64, available_ram_mb: u64) -> HardwareProfile {
+        HardwareProfile::new(
+            "linux",
+            "x86_64",
+            "test cpu",
+            4,
+            8,
+            total_ram_mb,
+            available_ram_mb,
+            50_000,
+            CpuFeatures {
+                avx2: true,
+                avx512f: false,
+                fma: true,
+                neon: false,
+            },
+        )
+    }
+
+    #[test]
+    fn recommends_bandit_on_8gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let best = Recommender::best(&catalog, &device(8192, 6000), Task::CleanMedia)
+            .expect("a clean media model should fit");
+        assert_eq!(best.model.id, "bandit-v2-int8");
+    }
+
+    #[test]
+    fn recommends_demucs_for_music_on_8gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let best = Recommender::best(&catalog, &device(8192, 6000), Task::Music4Stem)
+            .expect("a music model should fit");
+        assert_eq!(best.model.id, "demucs-v4-htdemucs-onnx");
+    }
+
+    #[test]
+    fn rejects_sam_large_on_8gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let results =
+            Recommender::evaluate(&catalog, &device(8192, 6000), Task::TextPromptSeparation);
+        let large = results
+            .iter()
+            .find(|recommendation| recommendation.model.id == "sam-audio-large-q8")
+            .expect("SAM large is in the catalog");
+        assert_eq!(large.verdict, Verdict::NotRecommended);
+        assert!(!large.reasons.is_empty());
+    }
+
+    #[test]
+    fn rejects_demucs_on_4gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let results = Recommender::evaluate(&catalog, &device(4096, 2000), Task::Music4Stem);
+        let demucs = results
+            .iter()
+            .find(|recommendation| recommendation.model.id == "demucs-v4-htdemucs-onnx")
+            .expect("Demucs is in the catalog");
+        assert_eq!(demucs.verdict, Verdict::NotRecommended);
+    }
+}
