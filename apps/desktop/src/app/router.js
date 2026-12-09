@@ -13,6 +13,7 @@ const VIEWS = {
 };
 
 const viewCache = new Map();
+const viewHistory = [];
 let activeView = null;
 let renderToken = 0;
 
@@ -48,7 +49,7 @@ export function syncNav() {
   });
   const subbar = document.getElementById("subbar");
   if (subbar) {
-    subbar.classList.toggle("hidden", !["mixer", "editor"].includes(state.tab));
+    subbar.classList.toggle("hidden", state.tab === "home");
   }
 }
 
@@ -71,8 +72,12 @@ export async function renderCurrentView() {
   module.render(container, state);
 }
 
-export function setTab(tab, { updateUrl = true } = {}) {
+export function setTab(tab, { updateUrl = true, remember = true } = {}) {
   const next = parseTab(tab);
+  if (remember && next !== state.tab) {
+    viewHistory.push(state.tab);
+    if (viewHistory.length > 40) viewHistory.shift();
+  }
   state.tab = next;
   writeSetting(STORAGE.tab, next);
   syncNav();
@@ -86,6 +91,11 @@ export function setTab(tab, { updateUrl = true } = {}) {
     }
   }
   void renderCurrentView();
+}
+
+export function goBack() {
+  const previous = viewHistory.pop();
+  setTab(previous ?? "home", { remember: false });
 }
 
 export function cycleTheme() {
@@ -118,7 +128,7 @@ export function setupRouter() {
   syncNav();
 
   document.getElementById("back-button")?.addEventListener("click", () => {
-    setTab("projects");
+    goBack();
   });
 
   window.addEventListener("popstate", () => {
