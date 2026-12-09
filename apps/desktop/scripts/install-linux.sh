@@ -14,6 +14,13 @@ echo "Building Soundify (embedded frontend)…"
 npm run tauri -- build --no-bundle
 
 install -Dm755 src-tauri/target/release/soundify-desktop "$BIN_DIR/soundify-desktop"
+
+# Tauri's asset:// protocol uses a GStreamer plugin. A --no-bundle binary is
+# not marked as packaged, so install the plugin where the app can find it.
+GST_PLUGIN=$(find "$HOME/.cache/tauri/gstreamer-1.0" -name libgsttauriasset.so 2>/dev/null | head -n 1 || true)
+if [ -n "$GST_PLUGIN" ]; then
+  install -Dm755 "$GST_PLUGIN" "$HOME/.local/lib/Soundify/gstreamer-1.0/libgsttauriasset.so"
+fi
 install -Dm644 src-tauri/icons/32x32.png "$ICON_ROOT/32x32/apps/com.soundify.desktop.png"
 install -Dm644 src-tauri/icons/128x128.png "$ICON_ROOT/128x128/apps/com.soundify.desktop.png"
 install -Dm644 src-tauri/icons/128x128@2x.png "$ICON_ROOT/256x256/apps/com.soundify.desktop.png"

@@ -88,6 +88,36 @@ struct SeparationOutcome {
 const DEFAULT_UPDATE_URL: &str =
     "https://github.com/m0-3az/Soundify/releases/latest/download/latest.json";
 
+/// Make `asset://` audio work in an installed build.
+///
+/// Tauri's asset protocol is served by a GStreamer plugin. A `--no-bundle`
+/// binary is not marked as packaged, so Tauri never adds the plugin directory
+/// to `GST_PLUGIN_PATH`; WebKit then shows every stem as "Error".
+fn setup_asset_media_plugin() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let plugin_dir = PathBuf::from(home)
+        .join(".local")
+        .join("lib")
+        .join("Soundify")
+        .join("gstreamer-1.0");
+    if !plugin_dir.is_dir() {
+        return;
+    }
+
+    let mut paths = vec![plugin_dir];
+    if let Some(existing) = std::env::var_os("GST_PLUGIN_PATH") {
+        paths.extend(std::env::split_paths(&existing));
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        std::env::set_var("GST_PLUGIN_PATH", joined);
+    }
+    if std::env::var_os("WEBKIT_GST_ALLOWED_URI_PROTOCOLS").is_none() {
+        std::env::set_var("WEBKIT_GST_ALLOWED_URI_PROTOCOLS", "asset");
+    }
+}
+
 #[tauri::command]
 async fn get_dashboard(state: State<'_, Arc<AppState>>) -> Result<DashboardPayload, String> {
     let state = Arc::clone(state.inner());
@@ -501,6 +531,8 @@ fn open_download_page(url: String) -> Result<(), String> {
 }
 
 fn main() {
+    setup_asset_media_plugin();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(AppState::default()))
