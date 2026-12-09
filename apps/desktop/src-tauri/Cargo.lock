@@ -3404,7 +3404,6 @@ dependencies = [
  "hound",
  "ort",
  "rustfft",
- "thiserror 2.0.21",
 ]
 
 [[package]]

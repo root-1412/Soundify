@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,8 +106,8 @@ pub fn write_pcm16(path: &Path, audio: &Audio, gain: f32) -> Result<()> {
         bits_per_sample: 16,
         sample_format: SampleFormat::Int,
     };
-    let mut writer =
-        WavWriter::create(path, spec).with_context(|| format!("could not write {}", path.display()))?;
+    let mut writer = WavWriter::create(path, spec)
+        .with_context(|| format!("could not write {}", path.display()))?;
     for frame in 0..audio.frames() {
         for channel in &audio.channels {
             let value = (channel[frame] * gain).clamp(-1.0, 1.0);
@@ -125,8 +125,8 @@ pub fn write_f32(path: &Path, audio: &Audio, gain: f32) -> Result<()> {
         bits_per_sample: 32,
         sample_format: SampleFormat::Float,
     };
-    let mut writer =
-        WavWriter::create(path, spec).with_context(|| format!("could not write {}", path.display()))?;
+    let mut writer = WavWriter::create(path, spec)
+        .with_context(|| format!("could not write {}", path.display()))?;
     for frame in 0..audio.frames() {
         for channel in &audio.channels {
             writer.write_sample((channel[frame] * gain).clamp(-1.0, 1.0))?;

@@ -220,8 +220,8 @@ fn catalog(json: bool, task: Option<String>) -> Result<()> {
     }
 
     println!(
-        "{:<26} {:<20} {:<8} {:>9}  {}",
-        "ID", "TASK", "ENGINE", "SIZE", "NAME"
+        "{:<26} {:<20} {:<8} {:>9}  NAME",
+        "ID", "TASK", "ENGINE", "SIZE"
     );
     for model in catalog
         .models
@@ -254,10 +254,7 @@ fn models(command: ModelsCommand) -> Result<()> {
                 println!("No models installed in {}", store.root().display());
                 return Ok(());
             }
-            println!(
-                "{:<26} {:<20} {:>8}  {}",
-                "ID", "TASK", "FILES", "INSTALLED"
-            );
+            println!("{:<26} {:<20} {:>8}  INSTALLED", "ID", "TASK", "FILES");
             for model in installed {
                 println!(
                     "{:<26} {:<20} {:>8}  {}",
@@ -461,7 +458,8 @@ fn separate(
     Ok(())
 }
 
-fn open_store(path: Option<PathBuf>) -> Result<ModelStore> {    match path {
+fn open_store(path: Option<PathBuf>) -> Result<ModelStore> {
+    match path {
         Some(path) => Ok(ModelStore::open(path)),
         None => ModelStore::default_store().context("could not find the user data directory"),
     }

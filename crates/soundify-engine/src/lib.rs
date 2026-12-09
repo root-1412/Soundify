@@ -11,6 +11,6 @@ pub mod stft;
 pub mod wav;
 
 pub use bandit::BanditModel;
-pub use pipeline::{separate_file, SeparationOptions, SeparationResult, SAMPLE_RATE};
-pub use stft::{fade_window, Spectrum, Stft};
-pub use wav::{read_wav, write_f32, write_pcm16, Audio};
+pub use pipeline::{SAMPLE_RATE, SeparationOptions, SeparationResult, separate_file};
+pub use stft::{Spectrum, Stft, fade_window};
+pub use wav::{Audio, read_wav, write_f32, write_pcm16};

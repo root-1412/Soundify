@@ -115,7 +115,7 @@ fn recommend_models(
     let hardware = state.hardware();
 
     let tasks = match task {
-        Some(value) => vec![value.parse::<Task>().map_err(|error| error)?],
+        Some(value) => vec![value.parse::<Task>()?],
         None => catalog.tasks(),
     };
 

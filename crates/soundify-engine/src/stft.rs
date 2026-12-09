@@ -91,7 +91,10 @@ impl Stft {
     /// Compute the orthonormal STFT of `x`. `x` should be at least `n_fft`
     /// samples long (the pipeline pads short chunks).
     pub fn forward(&self, x: &[f32]) -> Spectrum {
-        assert!(x.len() >= self.n_fft, "segment must be at least n_fft samples");
+        assert!(
+            x.len() >= self.n_fft,
+            "segment must be at least n_fft samples"
+        );
 
         let frames = 1 + x.len() / self.hop;
         let padded = reflect_pad(x, self.n_fft / 2);
@@ -105,10 +108,10 @@ impl Stft {
                 buffer[i] = Complex32::new(padded[offset + i] * self.window[i], 0.0);
             }
             self.forward.process(&mut buffer);
-            for bin in 0..self.bins {
+            for (bin, value) in buffer.iter().take(self.bins).enumerate() {
                 let index = bin * frames + frame;
-                re[index] = buffer[bin].re * self.fft_scale;
-                im[index] = buffer[bin].im * self.fft_scale;
+                re[index] = value.re * self.fft_scale;
+                im[index] = value.im * self.fft_scale;
             }
         }
 
@@ -135,16 +138,16 @@ impl Stft {
         let mut buffer = vec![Complex32::default(); n];
 
         for frame in 0..spec.frames {
-            for bin in 0..spec.bins {
+            for (bin, slot) in buffer.iter_mut().take(spec.bins).enumerate() {
                 let index = spec.index(bin, frame);
                 let m = index * 2;
                 let sr = spec.re[index];
                 let si = spec.im[index];
                 let mr = mask[m];
                 let mi = mask[m + 1];
-                buffer[bin] = Complex32::new(sr * mr - si * mi, sr * mi + si * mr);
+                *slot = Complex32::new(sr * mr - si * mi, sr * mi + si * mr);
             }
-            for bin in spec.bins..n {
+            for (bin, slot) in buffer.iter_mut().enumerate().skip(spec.bins) {
                 let mirror = n - bin;
                 let index = spec.index(mirror, frame);
                 let m = index * 2;
@@ -152,7 +155,7 @@ impl Stft {
                 let si = spec.im[index];
                 let mr = mask[m];
                 let mi = mask[m + 1];
-                buffer[bin] = Complex32::new(sr * mr - si * mi, -(sr * mi + si * mr));
+                *slot = Complex32::new(sr * mr - si * mi, -(sr * mi + si * mr));
             }
 
             self.inverse.process(&mut buffer);
@@ -177,13 +180,13 @@ impl Stft {
 pub fn fade_window(n: usize, fade_in: usize, fade_out: usize) -> Vec<f32> {
     let mut window = vec![1f32; n];
     if fade_in > 0 {
-        for i in 0..fade_in.min(n) {
+        for (i, slot) in window.iter_mut().enumerate().take(fade_in.min(n)) {
             let t = if fade_in == 1 {
                 0.0
             } else {
                 PI * i as f64 / (fade_in - 1) as f64
             };
-            window[i] = (0.5 - 0.5 * t.cos()) as f32;
+            *slot = (0.5 - 0.5 * t.cos()) as f32;
         }
     }
     if fade_out > 0 {
@@ -226,9 +229,10 @@ mod tests {
         let mut signal = Vec::with_capacity(length);
         for i in 0..length {
             let t = i as f32 / 48_000.0;
-            signal.push((0.4 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
-                + 0.2 * (2.0 * std::f32::consts::PI * 1234.0 * t).sin())
-                as f32);
+            signal.push(
+                0.4 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
+                    + 0.2 * (2.0 * std::f32::consts::PI * 1234.0 * t).sin(),
+            );
         }
 
         let spec = stft.forward(&signal);

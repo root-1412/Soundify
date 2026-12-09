@@ -6,10 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::bandit::BanditModel;
-use crate::stft::{fade_window, Stft};
+use crate::stft::{Stft, fade_window};
 use crate::wav::{self, Audio};
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -143,7 +143,7 @@ fn separate_channel(
     }
 
     let hop = chunk - overlap;
-    let chunk_count = ((n + hop - 1) / hop).max(1);
+    let chunk_count = n.div_ceil(hop).max(1);
 
     let mut dialogue = vec![0f32; n];
     let mut music = vec![0f32; n];
