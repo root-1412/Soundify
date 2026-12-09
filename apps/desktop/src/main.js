@@ -43,6 +43,11 @@ async function boot() {
   try {
     const dashboard = await invoke("get_dashboard");
     Object.assign(state, dashboard, { loading: false, error: null });
+    try {
+      state.settings = await invoke("get_settings");
+    } catch {
+      state.settings = null;
+    }
     performance.mark("dashboard");
     await renderCurrentView();
     setTimeout(() => checkForUpdates(), 5000);

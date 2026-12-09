@@ -5,8 +5,8 @@ import { THEMES, writeSetting, STORAGE } from "./themes.js";
 const VIEWS = {
   home: () => import("./views/home.js"),
   models: () => import("./views/models.js"),
-  studio: () => import("./views/placeholder.js"),
-  settings: () => import("./views/placeholder.js"),
+  studio: () => import("./views/studio.js"),
+  settings: () => import("./views/settings.js"),
 };
 
 let renderToken = 0;

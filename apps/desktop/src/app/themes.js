@@ -73,8 +73,12 @@ export function isValidTheme(id) {
   return THEMES.some((theme) => theme.id === id);
 }
 
+export function isHexColor(value) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 export function isValidAccent(id) {
-  return ACCENTS.some((accent) => accent.id === id);
+  return ACCENTS.some((accent) => accent.id === id) || isHexColor(id);
 }
 
 export function resolveTheme(theme, prefersLight = false) {
