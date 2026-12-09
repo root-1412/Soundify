@@ -3,17 +3,12 @@ import assert from "node:assert/strict";
 
 import { isKnownTab, nextTab, parseTab, TABS } from "../src/app/nav.js";
 
-test("tab order puts Projects immediately after Home", () => {
-  assert.deepEqual(TABS, [
-    "home",
-    "projects",
-    "models",
-    "studio",
-    "mixer",
-    "editor",
-    "settings",
-  ]);
+test("header tabs are Home, Projects, Models, Studio only", () => {
+  assert.deepEqual(TABS, ["home", "projects", "models", "studio"]);
   assert.equal(TABS.indexOf("projects"), TABS.indexOf("home") + 1);
+  assert.equal(TABS.includes("mixer"), false);
+  assert.equal(TABS.includes("editor"), false);
+  assert.equal(TABS.includes("settings"), false);
 });
 
 test("parseTab accepts known tabs", () => {
@@ -33,14 +28,14 @@ test("parseTab falls back to home for null or unknown values", () => {
   assert.equal(parseTab("bogus"), "home");
 });
 
-test("nextTab moves forward and wraps", () => {
+test("nextTab moves forward and wraps across header tabs", () => {
   assert.equal(nextTab("home", 1), "projects");
-  assert.equal(nextTab("editor", 1), "settings");
+  assert.equal(nextTab("studio", 1), "home");
   assert.equal(nextTab("settings", 1), "home");
 });
 
-test("nextTab moves backward and wraps", () => {
-  assert.equal(nextTab("home", -1), TABS[TABS.length - 1]);
+test("nextTab moves backward and wraps across header tabs", () => {
+  assert.equal(nextTab("home", -1), "studio");
   assert.equal(nextTab("projects", -1), "home");
 });
 
