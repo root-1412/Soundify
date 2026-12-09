@@ -30,6 +30,10 @@ export function chip(text, tone = "neutral") {
 
 let toastTimer = null;
 
+export function retryDashboard() {
+  window.dispatchEvent(new Event("soundify:retry-dashboard"));
+}
+
 export function toast(message, tone = "info") {
   const node = $("toast");
   if (!node) return;

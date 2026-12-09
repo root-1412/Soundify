@@ -21,6 +21,18 @@ function exposeDebug() {
   }
 }
 
+async function loadDashboard() {
+  const dashboard = await invoke("get_dashboard");
+  Object.assign(state, dashboard, { loading: false, error: null });
+  try {
+    state.settings = await invoke("get_settings");
+  } catch {
+    state.settings = null;
+  }
+  performance.mark("dashboard");
+  await renderCurrentView();
+}
+
 async function boot() {
   applyAppearance();
   renderShell();
@@ -28,7 +40,7 @@ async function boot() {
   const view = document.getElementById("view");
   if (view) {
     const { render: renderHome } = await import("./app/views/home.js");
-    renderHome(view);
+    renderHome(view, state);
   }
   performance.mark("shell");
 
@@ -41,24 +53,33 @@ async function boot() {
   }
 
   try {
-    const dashboard = await invoke("get_dashboard");
-    Object.assign(state, dashboard, { loading: false, error: null });
-    try {
-      state.settings = await invoke("get_settings");
-    } catch {
-      state.settings = null;
-    }
-    performance.mark("dashboard");
-    await renderCurrentView();
-    setTimeout(() => checkForUpdates(), 5000);
+    await loadDashboard();
   } catch (error) {
     state.loading = false;
     state.error = String(error);
     toast(String(error), "error");
+    await renderCurrentView();
   }
 
+  setTimeout(() => checkForUpdates(), 5000);
   exposeDebug();
 }
+
+window.addEventListener("soundify:retry-dashboard", async () => {
+  state.loading = true;
+  state.error = null;
+  await renderCurrentView();
+  try {
+    await loadDashboard();
+    toast("Dashboard refreshed.");
+  } catch (error) {
+    state.loading = false;
+    state.error = String(error);
+    toast(String(error), "error");
+    await renderCurrentView();
+  }
+  exposeDebug();
+});
 
 setupRouter();
 boot();

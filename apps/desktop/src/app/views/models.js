@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { button, chip, h, toast } from "../dom.js";
+import { button, chip, h, retryDashboard, toast } from "../dom.js";
 import { formatMb, formatMinutes, modelSizeMb } from "../format.js";
 
 const ACTIONABLE_TASKS = ["clean-media", "music-4stem", "transcription"];
@@ -272,7 +272,16 @@ export function renderModels(container, appState) {
     );
   }
 
-  if (!groups.length) {
+  if (appState.error) {
+    content.push(
+      h(
+        "div",
+        { class: "notice error-notice" },
+        h("p", {}, appState.error),
+        button("Retry", "secondary", retryDashboard),
+      ),
+    );
+  } else if (!groups.length) {
     content.push(
       h(
         "p",
@@ -293,7 +302,9 @@ export function render(container, appState) {
 }
 
 function refreshInstalled() {
-  if (activeContainer && activeState) renderModels(activeContainer, activeState);
+  if (activeContainer && activeState && activeState.tab === "models") {
+    renderModels(activeContainer, activeState);
+  }
 }
 
 export async function openDownloadPage(model) {

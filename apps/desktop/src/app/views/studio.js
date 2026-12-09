@@ -22,6 +22,7 @@ function resultKey(result) {
 }
 
 function build() {
+  renderedResultKey = null;
   const root = h("section", { class: "view-studio" });
   const fileValue = h("span", { class: "studio-value" }, "No file selected");
   const chooseButton = button("Choose file", "secondary", pickStudioFile);

@@ -1,4 +1,4 @@
-import { h } from "../dom.js";
+import { h, retryDashboard } from "../dom.js";
 import { setTab } from "../router.js";
 
 function mark() {
@@ -13,7 +13,20 @@ function mark() {
   );
 }
 
-export function render(container) {
+export function render(container, appState = {}) {
+  const errorNotice = appState.error
+    ? h(
+        "div",
+        { class: "notice error-notice home-error", role: "alert" },
+        h("p", {}, appState.error),
+        h(
+          "button",
+          { class: "secondary", type: "button", onClick: retryDashboard },
+          "Retry",
+        ),
+      )
+    : null;
+
   const start = h(
     "button",
     {
@@ -48,6 +61,7 @@ export function render(container) {
         h("h1", { class: "home-title" }, "Soundify"),
         h("p", { class: "home-subtitle" }, "Your local audio workspace"),
       ),
+      errorNotice,
       h("div", { class: "home-actions" }, clean, start),
     ),
   );
