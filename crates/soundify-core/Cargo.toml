@@ -9,6 +9,7 @@ description = "Soundify core: hardware probe, model catalog, recommendations, mo
 
 [dependencies]
 dirs.workspace = true
+fs2.workspace = true
 hex.workspace = true
 semver.workspace = true
 serde.workspace = true

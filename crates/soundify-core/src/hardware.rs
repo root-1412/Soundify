@@ -4,7 +4,7 @@
 //! uploaded anywhere.
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{Disks, System};
+use sysinfo::System;
 
 /// CPU instruction sets that matter for ONNX Runtime performance.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,8 +89,9 @@ impl HardwareProfile {
     /// call [`HardwareProfile::new`] instead, because Android hides some of the
     /// information from `/proc`.
     pub fn detect() -> Self {
-        let mut system = System::new_all();
-        system.refresh_all();
+        let mut system = System::new();
+        system.refresh_memory();
+        system.refresh_cpu_all();
 
         let total_ram_mb = system.total_memory() / (1024 * 1024);
         let available_ram_mb = system.available_memory() / (1024 * 1024);
@@ -102,12 +103,7 @@ impl HardwareProfile {
             .map(|cpu| cpu.brand().trim().to_string())
             .unwrap_or_else(|| "unknown CPU".to_string());
 
-        let free_disk_mb = Disks::new_with_refreshed_list()
-            .iter()
-            .map(|disk| disk.available_space())
-            .max()
-            .unwrap_or(0)
-            / (1024 * 1024);
+        let free_disk_mb = free_disk_mb();
 
         HardwareProfile::new(
             current_os(),
@@ -170,6 +166,29 @@ impl HardwareProfile {
     }
 }
 
+/// The platform key used by the model catalog for the running process.
+///
+/// This does not probe memory, CPU or disks, so update checks can use it
+/// without paying for a full hardware scan.
+pub fn current_platform_key() -> String {
+    format!(
+        "{}-{}",
+        normalize_os(current_os()),
+        normalize_arch(current_arch())
+    )
+}
+
+fn free_disk_mb() -> u64 {
+    let data_dir = dirs::data_dir().unwrap_or_else(std::env::temp_dir);
+    let app_dir = data_dir.join("Soundify");
+    let probe = if app_dir.exists() {
+        app_dir.as_path()
+    } else {
+        data_dir.as_path()
+    };
+    fs2::available_space(probe).unwrap_or(0) / (1024 * 1024)
+}
+
 fn current_os() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows"
@@ -225,6 +244,22 @@ mod tests {
         assert!(hw.total_ram_mb > 0, "total RAM should be positive");
         assert!(hw.logical_cores >= 1);
         assert!(!hw.platform_key().is_empty());
+    }
+
+    #[test]
+    fn current_platform_key_matches_profile_key() {
+        let hw = HardwareProfile::new(
+            current_os(),
+            current_arch(),
+            "test",
+            1,
+            1,
+            1024,
+            512,
+            1024,
+            CpuFeatures::default(),
+        );
+        assert_eq!(hw.platform_key(), current_platform_key());
     }
 
     #[test]
