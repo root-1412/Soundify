@@ -1,20 +1,72 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use soundify_core::catalog::Task;
 use soundify_core::modelstore::ModelStore;
 use soundify_core::recommend::{Recommendation, Recommender};
-use soundify_core::{HardwareProfile, ModelCatalog, UpdateManifest};
+use soundify_core::{
+    current_platform_key, HardwareProfile, InstalledModel, ModelCatalog, SoundifySettings,
+    UpdateManifest,
+};
 use soundify_engine::{separate_file, SeparationOptions};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Serialize)]
 struct TaskRecommendations {
     task: Task,
     recommendations: Vec<Recommendation>,
+}
+
+#[derive(Serialize)]
+struct DashboardPayload {
+    hardware: HardwareProfile,
+    catalog: ModelCatalog,
+    tasks: Vec<TaskRecommendations>,
+    installed: Vec<InstalledModel>,
+}
+
+#[derive(Default)]
+struct AppState {
+    hardware: OnceLock<HardwareProfile>,
+    catalog: OnceLock<Result<ModelCatalog, String>>,
+}
+
+impl AppState {
+    fn hardware(&self) -> HardwareProfile {
+        self.hardware.get_or_init(HardwareProfile::detect).clone()
+    }
+
+    fn catalog(&self) -> Result<ModelCatalog, String> {
+        self.catalog
+            .get_or_init(|| ModelCatalog::builtin().map_err(|error| error.to_string()))
+            .clone()
+    }
+
+    fn dashboard(&self) -> Result<DashboardPayload, String> {
+        let catalog = self.catalog()?;
+        let hardware = self.hardware();
+        let tasks = catalog
+            .tasks()
+            .into_iter()
+            .map(|task| TaskRecommendations {
+                task,
+                recommendations: Recommender::evaluate(&catalog, &hardware, task),
+            })
+            .collect();
+        let store = ModelStore::default_store().map_err(|error| error.to_string())?;
+        let installed = store.list().map_err(|error| error.to_string())?;
+
+        Ok(DashboardPayload {
+            hardware,
+            catalog,
+            tasks,
+            installed,
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -37,19 +89,30 @@ const DEFAULT_UPDATE_URL: &str =
     "https://github.com/m0-3az/Soundify/releases/latest/download/latest.json";
 
 #[tauri::command]
-fn probe_hardware() -> HardwareProfile {
-    HardwareProfile::detect()
+async fn get_dashboard(state: State<'_, Arc<AppState>>) -> Result<DashboardPayload, String> {
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || state.dashboard())
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-fn get_catalog() -> Result<ModelCatalog, String> {
-    ModelCatalog::builtin().map_err(|error| error.to_string())
+fn probe_hardware(state: State<'_, Arc<AppState>>) -> HardwareProfile {
+    state.hardware()
 }
 
 #[tauri::command]
-fn recommend_models(task: Option<String>) -> Result<Vec<TaskRecommendations>, String> {
-    let catalog = ModelCatalog::builtin().map_err(|error| error.to_string())?;
-    let hardware = HardwareProfile::detect();
+fn get_catalog(state: State<'_, Arc<AppState>>) -> Result<ModelCatalog, String> {
+    state.catalog()
+}
+
+#[tauri::command]
+fn recommend_models(
+    task: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<TaskRecommendations>, String> {
+    let catalog = state.catalog()?;
+    let hardware = state.hardware();
 
     let tasks = match task {
         Some(value) => vec![value.parse::<Task>().map_err(|error| error)?],
@@ -66,9 +129,19 @@ fn recommend_models(task: Option<String>) -> Result<Vec<TaskRecommendations>, St
 }
 
 #[tauri::command]
-fn list_installed_models() -> Result<Vec<soundify_core::InstalledModel>, String> {
+fn list_installed_models() -> Result<Vec<InstalledModel>, String> {
     let store = ModelStore::default_store().map_err(|error| error.to_string())?;
     store.list().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn get_settings() -> SoundifySettings {
+    SoundifySettings::load()
+}
+
+#[tauri::command]
+fn save_settings(settings: SoundifySettings) -> Result<(), String> {
+    settings.save().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -117,7 +190,7 @@ async fn check_update(manifest_url: Option<String>) -> Result<UpdateCheck, Strin
         let update_available = manifest
             .is_newer_than(&current)
             .map_err(|error| error.to_string())?;
-        let platform = HardwareProfile::detect().platform_key();
+        let platform = current_platform_key();
         Ok(UpdateCheck {
             current,
             latest: manifest.version.clone(),
@@ -130,11 +203,13 @@ async fn check_update(manifest_url: Option<String>) -> Result<UpdateCheck, Strin
     .map_err(|error| error.to_string())?
 }
 
-fn default_separation_dir() -> PathBuf {
-    let base = dirs::data_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Soundify")
-        .join("separations");
+fn separation_dir(root: Option<PathBuf>) -> PathBuf {
+    let base = root.unwrap_or_else(|| {
+        dirs::data_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Soundify")
+            .join("separations")
+    });
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -150,9 +225,10 @@ async fn run_separation(
     output_dir: Option<String>,
 ) -> Result<SeparationOutcome, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let settings = SoundifySettings::load();
         let output_dir = output_dir
             .map(PathBuf::from)
-            .unwrap_or_else(default_separation_dir);
+            .unwrap_or_else(|| separation_dir(settings.output_dir.clone().map(PathBuf::from)));
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
 
         let temporary = output_dir.join("input-48k.wav");
@@ -180,11 +256,15 @@ async fn run_separation(
         }
 
         let mut last_percent = -1i32;
+        let options = SeparationOptions {
+            threads: settings.effective_threads(),
+            ..SeparationOptions::default()
+        };
         let result = separate_file(
             Path::new(&model_path),
             &temporary,
             &output_dir,
-            &SeparationOptions::default(),
+            &options,
             &mut |fraction, stage| {
                 let percent = (fraction * 100.0).round() as i32;
                 if percent != last_percent {
@@ -233,6 +313,7 @@ fn open_download_page(url: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(AppState::default()))
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?;
             if let Some(window) = app.get_webview_window("main") {
@@ -241,10 +322,13 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_dashboard,
             probe_hardware,
             get_catalog,
             recommend_models,
             list_installed_models,
+            get_settings,
+            save_settings,
             verify_model,
             import_model,
             remove_model,
