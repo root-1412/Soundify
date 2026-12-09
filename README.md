@@ -1,0 +1,151 @@
+# Soundify
+
+A local audio studio for **Windows, Linux and Android** — and a bring-your-own-AI
+model design.
+
+Soundify is the interface and the tools. The AI models are optional, installed
+by the user, and suggested by the app based on the device it is running on.
+Nothing is uploaded: audio, video and model files stay on the machine.
+
+The name, the offline-first spirit and the feature set continue the previous
+Soundify app, which is archived under `safe to delete/` for reference.
+
+## Status
+
+**Milestone 1 — Rust core.** The workspace builds a platform-independent core
+crate and a CLI that already:
+
+- detects the local CPU, RAM, disk and instruction sets;
+- loads a bundled model catalog with verified SHA-256 hashes;
+- ranks models for the device and task;
+- verifies and imports downloaded model files into an app-owned store;
+- reads and verifies signed update manifests from GitHub Releases.
+
+**Milestone 2 — desktop shell.** `apps/desktop` is a Tauri v2 window that shows
+the device, the recommended model per task, the install-page button, the
+file/folder import flow and the installed-model list.
+
+The old Kotlin app is **not** a runtime dependency; it is only a source of
+feature contracts and proven audio math.
+
+## Requirements
+
+- Rust stable (managed by [mise](https://mise.jdx.dev/) via `mise.toml`)
+- Node.js 20+ (for the Tauri frontend, once the shell lands)
+- On Linux: `webkit2gtk-4.1`, `gtk3` (already present on Omarchy)
+- FFmpeg is shipped/used as an external executable, not linked
+
+## Build and test
+
+```bash
+mise install                 # installs the pinned Rust toolchain
+mise exec -- cargo test --workspace
+mise exec -- cargo build --release
+```
+
+## Run the desktop shell
+
+```bash
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+The first build compiles Tauri and takes a few minutes. The window shows the
+device, the recommended model per task, **Open install page**, **Add model
+file/folder**, and the installed-model list.
+
+### Install on Linux (launcher + icon)
+
+A dev run has no desktop entry, so the launcher cannot show an icon. Install
+the release build once:
+
+```bash
+cd apps/desktop
+./scripts/install-linux.sh
+```
+
+This puts the binary in `~/.local/bin/soundify-desktop`, installs the icons
+under `~/.local/share/icons/hicolor`, and adds
+`~/.local/share/applications/com.soundify.desktop`. Soundify then appears in
+the app launcher with its icon; re-run the script after rebuilding.
+
+## Run the Android app
+
+The Android shell is native **Kotlin + Jetpack Compose**. It needs JDK 21 and an
+Android SDK (see `docs/android-build.md`).
+
+```bash
+cd apps/android
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+It shows the same device-aware model recommendations, opens the model download
+page in the browser, and imports/verifies model files through the Storage Access
+Framework.
+
+## Try the core CLI
+
+```bash
+# What does this device have, and which model fits?
+mise exec -- cargo run -p soundify-cli -- doctor
+
+# Inspect the catalog
+mise exec -- cargo run -p soundify-cli -- catalog
+mise exec -- cargo run -p soundify-cli -- catalog --task music-4stem
+
+# Rank models for one task
+mise exec -- cargo run -p soundify-cli -- models recommend --task clean-media
+
+# Verify a downloaded model file, then import it
+mise exec -- cargo run -p soundify-cli -- models verify ~/Downloads/bandit-v2-multi-int8.onnx --model bandit-v2-int8
+mise exec -- cargo run -p soundify-cli -- models import ~/Downloads/bandit-v2-multi-int8.onnx --model bandit-v2-int8
+mise exec -- cargo run -p soundify-cli -- models list
+
+# Check GitHub Releases for an update
+mise exec -- cargo run -p soundify-cli -- update check \
+  --manifest https://github.com/OWNER/REPO/releases/latest/download/latest.json
+```
+
+## How the model flow works
+
+1. Soundify probes the device locally.
+2. It shows the catalog entry that fits best, with size, RAM and estimated time.
+3. **Open install page** sends the user to the model's download page (GitHub or
+   Hugging Face).
+4. Back in the app, **Add model file** verifies the SHA-256 and copies the file
+   into the app-owned store.
+5. The feature becomes available. Models that do not fit are hidden or marked
+   “not recommended for this device” with the reason.
+
+The catalog is data (`assets/catalog/models.json`), so new models can be added
+without shipping a new app.
+
+## Repository layout
+
+```
+Cargo.toml                     Rust workspace
+crates/soundify-core/          hardware, catalog, recommendations, model store, updates
+crates/soundify-cli/           `soundify` command line
+apps/desktop/                  Tauri v2 desktop shell (Rust + web UI)
+apps/android/                  Kotlin + Jetpack Compose Android shell
+assets/catalog/models.json     bundled model catalog (verified hashes)
+docs/architecture.md           stack, platform plan and decisions
+docs/model-catalog.md          catalog schema and current entries
+```
+
+## Privacy
+
+Soundify uses the network only to:
+
+- check for app updates from GitHub Releases;
+- fetch the model catalog / download a model the user chose.
+
+There is no telemetry, no account, no upload of audio, video or hardware data.
+Hardware detection is local and only used to rank models.
+
+## License
+
+App code: MIT. Models and tools keep their own licenses; each catalog entry
+shows its license before installation.
