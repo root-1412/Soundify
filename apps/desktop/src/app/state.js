@@ -26,8 +26,27 @@ function query(name) {
   }
 }
 
+function accentInk(hex) {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  return luminance > 0.45 ? "#07110d" : "#ffffff";
+}
+
+const DENSITIES = ["compact", "comfortable"];
+const RADII = ["square", "soft", "round"];
+const MOTIONS = ["full", "reduced"];
+const FONT_SCALES = ["90", "100", "110"];
+
 const initialTheme = query("theme");
 const initialAccent = query("accent");
+const initialDensity = query("density");
+const initialRadius = query("radius");
+const initialMotion = query("motion");
+const initialFontScale = query("fontScale");
 const initialInput = query("input");
 const autorun = query("autorun") === "1";
 
@@ -50,18 +69,13 @@ export const state = {
   },
   theme: isValidTheme(initialTheme) ? initialTheme : readSetting(STORAGE.theme, "dark"),
   accent: isValidAccent(initialAccent) ? initialAccent : readSetting(STORAGE.accent, "mint"),
-  density: readSetting(STORAGE.density, "comfortable"),
-  radius: readSetting(STORAGE.radius, "soft"),
-  motion: readSetting(STORAGE.motion, "full"),
-  fontScale: readSetting(STORAGE.fontScale, "100"),
+  density: DENSITIES.includes(initialDensity) ? initialDensity : readSetting(STORAGE.density, "comfortable"),
+  radius: RADII.includes(initialRadius) ? initialRadius : readSetting(STORAGE.radius, "soft"),
+  motion: MOTIONS.includes(initialMotion) ? initialMotion : readSetting(STORAGE.motion, "full"),
+  fontScale: FONT_SCALES.includes(initialFontScale) ? initialFontScale : readSetting(STORAGE.fontScale, "100"),
   loading: true,
   error: null,
 };
-
-const DENSITIES = ["compact", "comfortable"];
-const RADII = ["square", "soft", "round"];
-const MOTIONS = ["full", "reduced"];
-const FONT_SCALES = ["90", "100", "110"];
 
 export function applyAppearance() {
   if (!isValidTheme(state.theme)) state.theme = "dark";
@@ -72,6 +86,7 @@ export function applyAppearance() {
   if (!FONT_SCALES.includes(String(state.fontScale))) state.fontScale = "100";
 
   const resolved = resolveTheme(state.theme, prefersLight());
+  const lightTheme = resolved === "light" || resolved === "paper";
   const customAccent = isHexColor(state.accent) && !ACCENTS.some((accent) => accent.id === state.accent);
   const root = document.documentElement;
   root.dataset.theme = resolved;
@@ -80,12 +95,14 @@ export function applyAppearance() {
   root.dataset.radius = state.radius;
   root.dataset.motion = state.motion;
   root.dataset.fontScale = state.fontScale;
-  root.style.colorScheme = resolved === "light" ? "light" : "dark";
+  root.style.colorScheme = lightTheme ? "light" : "dark";
   if (customAccent) {
     root.style.setProperty("--accent", state.accent);
     root.style.setProperty("--accent-strong", state.accent);
+    root.style.setProperty("--accent-ink", accentInk(state.accent));
   } else {
     root.style.removeProperty("--accent");
     root.style.removeProperty("--accent-strong");
+    root.style.removeProperty("--accent-ink");
   }
 }
