@@ -1,15 +1,46 @@
 import { applyAppearance, state } from "./state.js";
-import { nextTab, parseTab } from "./nav.js";
+import { nextTab, parseTab, TABS } from "./nav.js";
 import { THEMES, writeSetting, STORAGE } from "./themes.js";
 
 const VIEWS = {
   home: () => import("./views/home.js"),
+  projects: () => import("./views/projects.js"),
   models: () => import("./views/models.js"),
   studio: () => import("./views/studio.js"),
+  mixer: () => import("./views/mixer.js"),
+  editor: () => import("./views/editor.js"),
   settings: () => import("./views/settings.js"),
 };
 
+const viewCache = new Map();
+let activeView = null;
 let renderToken = 0;
+
+function loadView(tab) {
+  const key = VIEWS[tab] ? tab : "home";
+  if (!viewCache.has(key)) {
+    const promise = VIEWS[key]();
+    viewCache.set(key, promise);
+    // A failed chunk should be retryable instead of cached forever.
+    promise.catch(() => viewCache.delete(key));
+  }
+  return viewCache.get(key);
+}
+
+// Warm every view chunk after first paint so tab clicks never wait on a network
+// or chunk request. Safe to call more than once.
+export function preloadViews() {
+  const warm = () => {
+    for (const tab of Object.keys(VIEWS)) {
+      void loadView(tab);
+    }
+  };
+  if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(warm, { timeout: 1500 });
+  } else {
+    setTimeout(warm, 60);
+  }
+}
 
 export function syncNav() {
   document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
@@ -21,10 +52,18 @@ export async function renderCurrentView() {
   const container = document.getElementById("view");
   if (!container) return;
   const token = ++renderToken;
-  const loader = VIEWS[state.tab] ?? VIEWS.home;
-  const module = await loader();
+  const module = await loadView(state.tab);
   if (token !== renderToken) return;
+  if (activeView && typeof activeView.unmount === "function") {
+    try {
+      activeView.unmount();
+    } catch {
+      // A view failing to clean up should not block navigation.
+    }
+  }
+  container.dataset.tab = state.tab;
   container.replaceChildren();
+  activeView = module;
   module.render(container, state);
 }
 
@@ -65,7 +104,7 @@ function tabFromUrl() {
 function isTyping(target) {
   return (
     target instanceof HTMLElement &&
-    (target.matches("input, textarea, select") || target.isContentEditable)
+    (target.matches("input, textarea, select, audio, video") || target.isContentEditable)
   );
 }
 
@@ -83,10 +122,10 @@ export function setupRouter() {
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
 
-    if (event.key === "1") setTab("home");
-    else if (event.key === "2") setTab("models");
-    else if (event.key === "3") setTab("studio");
-    else if (event.key === "ArrowRight") setTab(nextTab(state.tab, 1));
+    const digit = Number(event.key) - 1;
+    if (event.key.length === 1 && Number.isInteger(digit) && digit >= 0 && digit < TABS.length) {
+      setTab(TABS[digit]);
+    } else if (event.key === "ArrowRight") setTab(nextTab(state.tab, 1));
     else if (event.key === "ArrowLeft") setTab(nextTab(state.tab, -1));
     else if (event.key.toLowerCase() === "t") cycleTheme();
     else if (event.key === "Escape") {

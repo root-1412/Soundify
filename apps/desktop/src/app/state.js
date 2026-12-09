@@ -57,6 +57,7 @@ export const state = {
   tasks: [],
   installed: [],
   settings: null,
+  pendingProject: null,
   studio: {
     inputPath: initialInput,
     inputName: initialInput ? baseName(initialInput) : null,

@@ -1,4 +1,4 @@
-export const TABS = ["home", "models", "studio", "settings"];
+export const TABS = ["home", "projects", "models", "studio", "mixer", "editor", "settings"];
 
 export function isKnownTab(value) {
   return TABS.includes(value);

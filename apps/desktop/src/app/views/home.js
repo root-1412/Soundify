@@ -13,6 +13,24 @@ function mark() {
   );
 }
 
+function action(label, caption, tab) {
+  return h(
+    "button",
+    {
+      class: "home-action",
+      type: "button",
+      onClick: () => setTab(tab),
+    },
+    h(
+      "span",
+      { class: "home-action-copy" },
+      h("span", { class: "home-action-label" }, label),
+      caption ? h("span", { class: "home-action-caption" }, caption) : null,
+    ),
+    h("span", { class: "home-action-arrow", "aria-hidden": "true" }, "→"),
+  );
+}
+
 export function render(container, appState = {}) {
   const errorNotice = appState.error
     ? h(
@@ -27,29 +45,6 @@ export function render(container, appState = {}) {
       )
     : null;
 
-  const start = h(
-    "button",
-    {
-      class: "home-action home-action-disabled",
-      type: "button",
-      disabled: true,
-      title: "Mixer and Editor arrive next",
-    },
-    h("span", { class: "home-action-label" }, "Start a project"),
-    h("span", { class: "home-action-caption" }, "Mixer and Editor arrive next"),
-  );
-
-  const clean = h(
-    "button",
-    {
-      class: "home-action",
-      type: "button",
-      onClick: () => setTab("studio"),
-    },
-    h("span", { class: "home-action-label" }, "Clean audio"),
-    h("span", { class: "home-action-arrow", "aria-hidden": "true" }, "→"),
-  );
-
   container.replaceChildren(
     h(
       "section",
@@ -62,7 +57,13 @@ export function render(container, appState = {}) {
         h("p", { class: "home-subtitle" }, "Your local audio workspace"),
       ),
       errorNotice,
-      h("div", { class: "home-actions" }, clean, start),
+      h(
+        "div",
+        { class: "home-actions" },
+        action("Start a project", "Mix stems on one clock", "mixer"),
+        action("Edit audio", "Trim, fade, and export", "editor"),
+        action("Clean audio", "Separate dialogue and music", "studio"),
+      ),
     ),
   );
 }

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { toast } from "./app/dom.js";
-import { renderCurrentView, setupRouter } from "./app/router.js";
+import { preloadViews, renderCurrentView, setupRouter } from "./app/router.js";
 import { renderShell, checkForUpdates } from "./app/shell.js";
 import { applyAppearance, state } from "./app/state.js";
 
@@ -39,10 +39,12 @@ async function boot() {
 
   const view = document.getElementById("view");
   if (view) {
+    view.dataset.tab = "home";
     const { render: renderHome } = await import("./app/views/home.js");
     renderHome(view, state);
   }
   performance.mark("shell");
+  preloadViews();
 
   if (!window.__TAURI_INTERNALS__) {
     state.loading = false;

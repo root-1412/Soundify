@@ -1,0 +1,83 @@
+// Small, framework-free audio helpers shared by the Mixer and Editor views.
+// Kept pure so they can be unit-tested without a browser or Web Audio.
+
+export function clamp(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return min;
+  return Math.min(max, Math.max(min, number));
+}
+
+export function dbToGain(db) {
+  return 10 ** (clamp(db, -96, 24) / 20);
+}
+
+export function formatDuration(seconds) {
+  const total = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(total / 60);
+  const remainder = total - minutes * 60;
+  const secs = Math.floor(remainder);
+  const centis = Math.floor((remainder - secs) * 100);
+  return `${minutes}:${String(secs).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
+}
+
+export function effectiveMute(stem, anySolo) {
+  return Boolean(stem?.mute) || (Boolean(anySolo) && !stem?.solo);
+}
+
+// Reduce a channel to at most `buckets` peak values in the 0..1 range.
+export function computePeaks(channelData, buckets = 400) {
+  const data = channelData ?? [];
+  const count = Math.max(1, Math.floor(buckets));
+  const peaks = new Float32Array(count);
+  if (!data.length) return peaks;
+  const size = data.length / count;
+  for (let index = 0; index < count; index += 1) {
+    const start = Math.floor(index * size);
+    const end = Math.min(data.length, Math.max(start + 1, Math.floor((index + 1) * size)));
+    let peak = 0;
+    for (let sample = start; sample < end; sample += 1) {
+      const value = Math.abs(data[sample]);
+      if (value > peak) peak = value;
+    }
+    peaks[index] = Math.min(1, peak);
+  }
+  return peaks;
+}
+
+// Average a multichannel AudioBuffer down to mono for waveform drawing.
+export function monoPeaks(buffer, buckets = 400) {
+  if (!buffer || !buffer.numberOfChannels) return computePeaks([], buckets);
+  const channels = buffer.numberOfChannels;
+  const frames = buffer.length;
+  const mono = new Float32Array(frames);
+  for (let channel = 0; channel < channels; channel += 1) {
+    const data = buffer.getChannelData(channel);
+    for (let frame = 0; frame < frames; frame += 1) {
+      mono[frame] += data[frame] / channels;
+    }
+  }
+  return computePeaks(mono, buckets);
+}
+
+export function mixDurationSeconds(stems) {
+  let longest = 0;
+  for (const stem of stems ?? []) {
+    const duration = stem?.buffer?.duration;
+    if (!Number.isFinite(duration)) continue;
+    const offset = Math.max(0, Number(stem.offsetMs) || 0) / 1000;
+    longest = Math.max(longest, offset + duration);
+  }
+  return longest;
+}
+
+export function trimRegion(startMs, endMs, durationMs) {
+  const duration = Math.max(0, Number(durationMs) || 0);
+  let start = clamp(startMs, 0, duration);
+  let end = clamp(endMs, 0, duration);
+  if (end < start) [start, end] = [end, start];
+  if (end - start < 1 && duration >= 1) {
+    if (start + 1 <= duration) end = start + 1;
+    else start = Math.max(0, end - 1);
+  }
+  return { start, end };
+}

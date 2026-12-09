@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import { button, h, toast } from "../dom.js";
 import { baseName } from "../format.js";
+import { saveProject } from "../projects.js";
 import { setTab } from "../router.js";
 
 const AUDIO_EXTENSIONS = ["wav", "flac", "mp3", "m4a", "aac", "mp4", "mkv", "mov", "webm"];
@@ -111,12 +112,25 @@ function renderResult() {
     }
   });
 
+  const saveResult = button("Save to Projects", "secondary", () => {
+    const project = saveProject({
+      kind: "clean",
+      name: baseName(result.output_dir) || "Clean session",
+      data: {
+        output_dir: result.output_dir,
+        files: result.files ?? [],
+        peak_clean: result.peak_clean,
+      },
+    });
+    toast(`Saved “${project.name}”.`, "success");
+  });
+
   refs.result.replaceChildren(
     h(
       "div",
       { class: "studio-result-head" },
       h("strong", {}, "Stems written"),
-      openFolder,
+      h("div", { class: "card-actions" }, saveResult, openFolder),
     ),
     h("p", { class: "studio-path muted tiny" }, result.output_dir),
     h(
@@ -162,6 +176,21 @@ export function renderStudio() {
 
 export function render(container, appState) {
   activeState = appState;
+
+  if (appState.pendingProject?.kind === "clean") {
+    const project = appState.pendingProject;
+    appState.pendingProject = null;
+    const data = project.data ?? {};
+    if (data.output_dir) {
+      appState.studio.result = {
+        output_dir: data.output_dir,
+        files: Array.isArray(data.files) ? data.files : [],
+        peak_clean: Number(data.peak_clean) || 0,
+      };
+      renderedResultKey = null;
+    }
+  }
+
   if (!refs || !container.contains(refs.root)) {
     container.replaceChildren(build());
     refs.modelSelect.addEventListener("change", () => {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use soundify_core::catalog::Task;
 use soundify_core::modelstore::ModelStore;
 use soundify_core::recommend::{Recommendation, Recommender};
@@ -294,6 +294,196 @@ async fn run_separation(
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Deserialize)]
+struct MixStem {
+    path: String,
+    gain_db: f32,
+    pan: f32,
+    mute: bool,
+    offset_ms: f64,
+}
+
+fn cache_audio_path() -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Soundify")
+        .join("cache")
+        .join("audio")
+        .join(format!("decoded-{nanos}.wav"))
+}
+
+#[tauri::command]
+async fn prepare_audio(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = cache_audio_path();
+        if let Some(parent) = output.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let ffmpeg = std::env::var("SOUNDIFY_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string());
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-hide_banner")
+            .arg("-loglevel")
+            .arg("error")
+            .arg("-i")
+            .arg(&path)
+            .arg("-vn")
+            .arg("-ac")
+            .arg("2")
+            .arg("-ar")
+            .arg("48000")
+            .arg("-c:a")
+            .arg("pcm_f32le")
+            .arg(&output)
+            .status()
+            .map_err(|error| format!("could not run ffmpeg ({ffmpeg}): {error}"))?;
+        if !status.success() {
+            return Err("ffmpeg could not decode the input file".to_string());
+        }
+        Ok(output.display().to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn render_mix(
+    stems: Vec<MixStem>,
+    master_gain_db: f32,
+    output_path: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut decoded = Vec::new();
+        let mut sample_rate = 48_000u32;
+
+        for stem in stems {
+            if stem.mute {
+                continue;
+            }
+            let audio = soundify_engine::wav::read_wav(Path::new(&stem.path))
+                .map_err(|error| error.to_string())?;
+            sample_rate = audio.sample_rate;
+            let stereo = audio.stereo().map_err(|error| error.to_string())?;
+            let offset =
+                (stem.offset_ms / 1000.0 * audio.sample_rate as f64).round() as i64;
+            decoded.push((stem, stereo, offset));
+        }
+
+        if decoded.is_empty() {
+            return Err("add at least one audible stem".to_string());
+        }
+
+        let shift = decoded
+            .iter()
+            .map(|(_, _, offset)| *offset)
+            .min()
+            .unwrap_or(0)
+            .min(0)
+            .unsigned_abs() as usize;
+        let max_frames = decoded
+            .iter()
+            .map(|(_, audio, offset)| (*offset + shift as i64) as usize + audio.frames())
+            .max()
+            .unwrap_or(0);
+
+        let mut left = vec![0.0f32; max_frames];
+        let mut right = vec![0.0f32; max_frames];
+        for (stem, audio, offset) in decoded {
+            let offset = (offset + shift as i64) as usize;
+            let gain = 10f32.powf(stem.gain_db / 20.0);
+            let pan = stem.pan.clamp(-1.0, 1.0);
+            let left_gain = gain * if pan > 0.0 { 1.0 - pan } else { 1.0 };
+            let right_gain = gain * if pan < 0.0 { 1.0 + pan } else { 1.0 };
+            let source = if audio.channel_count() == 1 {
+                let channel = &audio.channels[0];
+                (channel, channel)
+            } else {
+                (&audio.channels[0], &audio.channels[1])
+            };
+            for frame in 0..audio.frames() {
+                let target = offset + frame;
+                if target >= max_frames {
+                    break;
+                }
+                left[target] += source.0[frame] * left_gain;
+                right[target] += source.1[frame] * right_gain;
+            }
+        }
+
+        let mixed = soundify_engine::wav::Audio::from_channels(sample_rate, vec![left, right])
+            .map_err(|error| error.to_string())?;
+        if let Some(parent) = Path::new(&output_path).parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        soundify_engine::wav::write_pcm16(
+            Path::new(&output_path),
+            &mixed,
+            10f32.powf(master_gain_db / 20.0),
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(output_path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn render_editor(
+    source_path: String,
+    output_path: String,
+    trim_start: f64,
+    trim_end: f64,
+    fade_in: f64,
+    fade_out: f64,
+    gain_db: f32,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let audio = soundify_engine::wav::read_wav(Path::new(&source_path))
+            .map_err(|error| error.to_string())?;
+        let stereo = audio.stereo().map_err(|error| error.to_string())?;
+        let rate = audio.sample_rate as f64;
+        let total = stereo.frames();
+        let start = (trim_start.max(0.0) * rate).round() as usize;
+        let end = (trim_end.max(0.0) * rate).round() as usize;
+        let start = start.min(total);
+        let end = end.min(total);
+        if end <= start {
+            return Err("the trim region is empty".to_string());
+        }
+        let frames = end - start;
+        let gain = 10f32.powf(gain_db / 20.0);
+        let fade_in_frames = (fade_in.max(0.0) * rate).round() as usize;
+        let fade_out_frames = (fade_out.max(0.0) * rate).round() as usize;
+        let mut left = Vec::with_capacity(frames);
+        let mut right = Vec::with_capacity(frames);
+        for index in 0..frames {
+            let mut envelope = gain;
+            if fade_in_frames > 0 && index < fade_in_frames {
+                envelope *= index as f32 / fade_in_frames as f32;
+            }
+            if fade_out_frames > 0 && index + fade_out_frames >= frames {
+                envelope *= (frames - index) as f32 / fade_out_frames as f32;
+            }
+            left.push(stereo.channels[0][start + index] * envelope);
+            right.push(stereo.channels[1][start + index] * envelope);
+        }
+        let edited = soundify_engine::wav::Audio::from_channels(audio.sample_rate, vec![left, right])
+            .map_err(|error| error.to_string())?;
+        if let Some(parent) = Path::new(&output_path).parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        soundify_engine::wav::write_pcm16(Path::new(&output_path), &edited, 1.0)
+            .map_err(|error| error.to_string())?;
+        Ok(output_path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
     open::that(path).map_err(|error| error.to_string())
@@ -335,6 +525,9 @@ fn main() {
             check_update,
             open_download_page,
             run_separation,
+            prepare_audio,
+            render_mix,
+            render_editor,
             open_path,
         ])
         .run(tauri::generate_context!())
