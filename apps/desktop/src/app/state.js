@@ -49,6 +49,7 @@ const initialMotion = query("motion");
 const initialFontScale = query("fontScale");
 const initialInput = query("input");
 const autorun = query("autorun") === "1";
+const initialStudioMode = query("mode") === "music" ? "music" : "clean";
 
 export const state = {
   tab: parseTab(readSetting(STORAGE.tab, "home")),
@@ -59,6 +60,7 @@ export const state = {
   settings: null,
   pendingProject: null,
   studio: {
+    mode: initialStudioMode,
     inputPath: initialInput,
     inputName: initialInput ? baseName(initialInput) : null,
     autorun,

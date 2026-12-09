@@ -105,5 +105,23 @@ test("createId produces distinct ids and kind labels are friendly", () => {
   assert.equal(kindLabel("mixer"), "Mixer");
   assert.equal(kindLabel("editor"), "Editor");
   assert.equal(kindLabel("clean"), "Clean");
+  assert.equal(kindLabel("music"), "Music stems");
   assert.equal(kindLabel("bogus"), "Project");
+});
+
+test("music stem projects keep their kind and result data", () => {
+  reset();
+  const saved = saveProject({
+    kind: "music",
+    name: "Song stems",
+    data: {
+      output_dir: "/tmp/opencode/music",
+      files: [{ label: "vocals", path: "/tmp/opencode/music/vocals.wav", peak: 0.8 }],
+      peak: 0.8,
+    },
+  });
+  const loaded = getProject(saved.id);
+  assert.equal(loaded.kind, "music");
+  assert.equal(loaded.name, "Song stems");
+  assert.equal(loaded.data.files[0].label, "vocals");
 });

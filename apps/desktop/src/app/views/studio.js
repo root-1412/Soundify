@@ -9,25 +9,65 @@ import { setTab } from "../router.js";
 
 const AUDIO_EXTENSIONS = ["wav", "flac", "mp3", "m4a", "aac", "mp4", "mkv", "mov", "webm"];
 
+const MODES = {
+  clean: {
+    label: "Clean Media",
+    eyebrow: "Clean Media",
+    description: "Separate dialogue, music, and effects, then listen to each stem.",
+    task: "clean-media",
+    modelLabel: "Clean Media",
+    command: "run_separation",
+    projectKind: "clean",
+  },
+  music: {
+    label: "Music Stems",
+    eyebrow: "Music Stems",
+    description: "Separate a song into vocals, drums, bass, and other instruments.",
+    task: "music-4stem",
+    modelLabel: "Music Stems",
+    command: "run_music_separation",
+    projectKind: "music",
+  },
+};
+
 let activeState = null;
 let refs = null;
 let progressListening = false;
 let renderedResultKey = null;
 
-function cleanMediaModels(appState) {
-  return (appState.installed ?? []).filter((model) => model.task === "clean-media");
+function modeConfig(studio) {
+  return MODES[studio?.mode] ?? MODES.clean;
 }
 
-function resultKey(result) {
-  return result ? `${result.output_dir}|${result.peak_clean}` : "";
+function modelsFor(appState, mode) {
+  const task = modeConfig({ mode }).task;
+  return (appState.installed ?? []).filter((model) => model.task === task);
+}
+
+function resultKey(result, mode) {
+  if (!result) return "";
+  const files = (result.files ?? [])
+    .map((file) => (typeof file === "string" ? file : `${file.label ?? ""}:${file.path ?? ""}`))
+    .join("|");
+  return `${mode}|${result.output_dir}|${result.peak ?? result.peak_clean ?? ""}|${files}`;
 }
 
 function build() {
   renderedResultKey = null;
   const root = h("section", { class: "view-studio" });
+  const eyebrow = h("p", { class: "eyebrow" }, MODES.clean.eyebrow);
+  const description = h("p", { class: "muted" }, MODES.clean.description);
+  const modeButtons = {};
+  const modeTabs = h("div", { class: "studio-mode-tabs" });
+  for (const [mode, config] of Object.entries(MODES)) {
+    const modeButton = button(config.label, "studio-mode", () => setStudioMode(mode));
+    modeButtons[mode] = modeButton;
+    modeTabs.append(modeButton);
+  }
+
   const fileValue = h("span", { class: "studio-value" }, "No file selected");
   const chooseButton = button("Choose file", "secondary", pickStudioFile);
-  const modelSelect = h("select", { class: "studio-select", "aria-label": "Clean Media model" });
+  const modelSelect = h("select", { class: "studio-select", "aria-label": "Separation model" });
   const modelNote = h("p", { class: "muted tiny" }, "Install a Clean Media model in Models.");
   const goModels = button("Install a model", "link", () => setTab("models"));
   const runButton = button("Separate", "primary", runStudioSeparation);
@@ -40,14 +80,11 @@ function build() {
     h(
       "header",
       { class: "view-head" },
-      h("p", { class: "eyebrow" }, "Clean Media"),
+      eyebrow,
       h("h2", {}, "Studio"),
-      h(
-        "p",
-        { class: "muted" },
-        "Separate dialogue, music, and effects, then listen to each stem.",
-      ),
+      description,
     ),
+    modeTabs,
     h(
       "section",
       { class: "panel studio-grid" },
@@ -75,7 +112,20 @@ function build() {
     ),
   );
 
-  refs = { root, fileValue, modelSelect, modelNote, goModels, runButton, status, progressFill, result };
+  refs = {
+    root,
+    eyebrow,
+    description,
+    modeButtons,
+    fileValue,
+    modelSelect,
+    modelNote,
+    goModels,
+    runButton,
+    status,
+    progressFill,
+    result,
+  };
   return root;
 }
 
@@ -94,11 +144,14 @@ function updateStatus() {
 }
 
 function renderResult() {
-  const key = resultKey(activeState.studio.result);
+  const studio = activeState.studio;
+  if (!MODES[studio.mode]) studio.mode = "clean";
+  const config = modeConfig(studio);
+  const key = resultKey(studio.result, studio.mode);
   if (key === renderedResultKey) return;
   renderedResultKey = key;
 
-  const result = activeState.studio.result;
+  const result = studio.result;
   if (!result) {
     refs.result.replaceChildren();
     return;
@@ -114,17 +167,22 @@ function renderResult() {
 
   const saveResult = button("Save to Projects", "secondary", () => {
     const project = saveProject({
-      kind: "clean",
-      name: baseName(result.output_dir) || "Clean session",
+      kind: config.projectKind,
+      name: baseName(result.output_dir) || `${config.label} session`,
       data: {
         output_dir: result.output_dir,
         files: result.files ?? [],
-        peak_clean: result.peak_clean,
+        input_path: studio.inputPath,
+        ...(studio.mode === "clean"
+          ? { peak_clean: result.peak_clean }
+          : { peak: result.peak }),
       },
     });
     toast(`Saved “${project.name}”.`, "success");
   });
 
+  const files = result.files ?? [];
+  const peak = studio.mode === "clean" ? result.peak_clean : result.peak;
   refs.result.replaceChildren(
     h(
       "div",
@@ -136,25 +194,38 @@ function renderResult() {
     h(
       "div",
       { class: "stem-list" },
-      ...(result.files ?? []).map((path) =>
-        h(
+      ...files.map((file) => {
+        const path = typeof file === "string" ? file : file.path;
+        const label = typeof file === "string" ? baseName(path) : file.label || baseName(path);
+        return h(
           "div",
           { class: "stem-row" },
-          h("span", { class: "stem-name" }, baseName(path)),
+          h("span", { class: "stem-name" }, label),
           h("audio", { controls: true, preload: "none", src: convertFileSrc(path) }),
-        ),
-      ),
+        );
+      }),
     ),
-    h("p", { class: "muted tiny" }, `Peak clean ${Number(result.peak_clean).toFixed(3)}`),
+    h("p", { class: "muted tiny" }, `Peak ${Number(peak).toFixed(3)}`),
   );
 }
 
 export function renderStudio() {
   if (!refs || !activeState) return;
 
-  const installed = cleanMediaModels(activeState);
-  if (!installed.some((model) => model.id === activeState.studio.modelId)) {
-    activeState.studio.modelId = installed[0]?.id ?? null;
+  const studio = activeState.studio;
+  if (!MODES[studio.mode]) studio.mode = "clean";
+  const config = modeConfig(studio);
+  refs.eyebrow.textContent = config.eyebrow;
+  refs.description.textContent = config.description;
+  for (const [mode, modeButton] of Object.entries(refs.modeButtons)) {
+    const active = mode === studio.mode;
+    modeButton.classList.toggle("active", active);
+    modeButton.setAttribute("aria-pressed", String(active));
+  }
+
+  const installed = modelsFor(activeState, studio.mode);
+  if (!installed.some((model) => model.id === studio.modelId)) {
+    studio.modelId = installed[0]?.id ?? null;
   }
 
   const previous = refs.modelSelect.value;
@@ -163,30 +234,59 @@ export function renderStudio() {
       h("option", { value: model.id }, `${model.name} · ${model.version}`),
     ),
   );
-  refs.modelSelect.value = activeState.studio.modelId ?? previous;
-  refs.modelSelect.disabled = activeState.studio.running || installed.length === 0;
+  refs.modelSelect.value = studio.modelId ?? previous;
+  refs.modelSelect.disabled = studio.running || installed.length === 0;
+  refs.modelSelect.setAttribute("aria-label", `${config.modelLabel} model`);
   refs.modelNote.textContent = installed.length
     ? "Installed model"
-    : "Install a Clean Media model in Models.";
+    : `Install a ${config.modelLabel} model in Models.`;
   refs.goModels.classList.toggle("hidden", installed.length > 0);
 
   updateStatus();
   renderResult();
 }
 
+export function setStudioMode(mode) {
+  if (!activeState || !MODES[mode]) return;
+  const studio = activeState.studio;
+  if (studio.mode === mode) return;
+  studio.mode = mode;
+  studio.modelId = null;
+  studio.result = null;
+  studio.progress = 0;
+  studio.stage = "";
+  renderedResultKey = null;
+  renderStudio();
+}
+
 export function render(container, appState) {
   activeState = appState;
 
-  if (appState.pendingProject?.kind === "clean") {
+  if (
+    appState.pendingProject?.kind === "clean" ||
+    appState.pendingProject?.kind === "music"
+  ) {
     const project = appState.pendingProject;
     appState.pendingProject = null;
     const data = project.data ?? {};
+    appState.studio.mode = project.kind === "music" ? "music" : "clean";
+    if (data.input_path) {
+      appState.studio.inputPath = data.input_path;
+      appState.studio.inputName = baseName(data.input_path);
+    }
     if (data.output_dir) {
-      appState.studio.result = {
-        output_dir: data.output_dir,
-        files: Array.isArray(data.files) ? data.files : [],
-        peak_clean: Number(data.peak_clean) || 0,
-      };
+      appState.studio.result =
+        project.kind === "music"
+          ? {
+              output_dir: data.output_dir,
+              files: Array.isArray(data.files) ? data.files : [],
+              peak: Number(data.peak) || 0,
+            }
+          : {
+              output_dir: data.output_dir,
+              files: Array.isArray(data.files) ? data.files : [],
+              peak_clean: Number(data.peak_clean) || 0,
+            };
       renderedResultKey = null;
     }
   }
@@ -202,16 +302,19 @@ export function render(container, appState) {
 
   if (!progressListening) {
     progressListening = true;
-    listen("separation-progress", (event) => {
-      if (!activeState) return;
-      activeState.studio.progress = Number(event.payload?.fraction) || 0;
-      activeState.studio.stage = String(event.payload?.stage ?? "");
-      if (activeState.tab === "studio" && refs) {
-        updateStatus();
-      }
-    }).catch(() => {
-      progressListening = false;
-    });
+    const unsubscribe = (eventName) =>
+      listen(eventName, (event) => {
+        if (!activeState) return;
+        activeState.studio.progress = Number(event.payload?.fraction) || 0;
+        activeState.studio.stage = String(event.payload?.stage ?? "");
+        if (activeState.tab === "studio" && refs) {
+          updateStatus();
+        }
+      }).catch(() => {
+        progressListening = false;
+      });
+    unsubscribe("separation-progress");
+    unsubscribe("music-separation-progress");
   }
 
   if (activeState.studio.autorun && activeState.studio.inputPath && !activeState.studio.running) {
@@ -242,7 +345,8 @@ export async function pickStudioFile() {
 export async function runStudioSeparation() {
   if (!activeState) return;
   const studio = activeState.studio;
-  const installed = cleanMediaModels(activeState);
+  const config = modeConfig(studio);
+  const installed = modelsFor(activeState, studio.mode);
   const model = installed.find((entry) => entry.id === studio.modelId);
   const modelPath = model?.files?.[0]?.path;
 
@@ -251,7 +355,7 @@ export async function runStudioSeparation() {
     return;
   }
   if (!modelPath) {
-    toast("Install a Clean Media model first.", "error");
+    toast(`Install a ${config.modelLabel} model first.`, "error");
     return;
   }
 
@@ -263,7 +367,7 @@ export async function runStudioSeparation() {
   renderStudio();
 
   try {
-    studio.result = await invoke("run_separation", {
+    studio.result = await invoke(config.command, {
       modelPath,
       inputPath: studio.inputPath,
       outputDir: null,

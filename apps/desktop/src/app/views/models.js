@@ -14,7 +14,7 @@ const TASK_META = {
   "music-4stem": {
     title: "Music Stems",
     subtitle: "Vocals · Drums · Bass · Other",
-    note: "Installs now; the Karaoke tool arrives in a later phase.",
+    note: "Use Studio → Music Stems after installing.",
   },
   transcription: {
     title: "Transcribe",

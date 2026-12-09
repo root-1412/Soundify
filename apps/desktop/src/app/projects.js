@@ -2,12 +2,13 @@
 // saved mixer/editor session can be re-opened by re-decoding its source paths.
 
 export const PROJECTS_KEY = "soundify.projects";
-export const PROJECT_KINDS = ["mixer", "editor", "clean"];
+export const PROJECT_KINDS = ["mixer", "editor", "clean", "music"];
 
 const KIND_LABEL = {
   mixer: "Mixer",
   editor: "Editor",
   clean: "Clean",
+  music: "Music stems",
 };
 
 export function kindLabel(kind) {

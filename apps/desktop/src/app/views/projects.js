@@ -6,6 +6,7 @@ const KIND_TONE = {
   mixer: "recommended",
   editor: "fastest",
   clean: "best-quality",
+  music: "recommended",
 };
 
 function relativeTime(value) {
@@ -24,7 +25,8 @@ function relativeTime(value) {
 
 function openProject(project, appState) {
   appState.pendingProject = project;
-  setTab(project.kind === "clean" ? "studio" : project.kind);
+  const studioProject = project.kind === "clean" || project.kind === "music";
+  setTab(studioProject ? "studio" : project.kind);
 }
 
 function renderRow(project, appState, container) {

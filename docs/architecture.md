@@ -149,7 +149,7 @@ device-owner provisioning.
    manifest; CLI; tests. *(done)*
 2. **Desktop shell** — Tauri window, device panel, task cards, install flow,
    installed list. *(in progress)*
-3. **Engines** — ONNX worker for Bandit/Demucs; DeepFilterNet; Whisper.
+3. **Engines** — ONNX worker for Bandit/BS-RoFormer; DeepFilterNet; Whisper.
 4. **Updates + CI** — GitHub Actions builds, signed manifest, in-app updater.
 5. **Android** — Tauri mobile shell, SAF import, foreground service, APK update.
 6. **Packaging** — Windows installer, Linux AppImage/Flatpak, APK.

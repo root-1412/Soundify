@@ -67,8 +67,7 @@ model means adding an entry (and, ideally, testing it), not shipping a new app.
 | ID | Task | Engine | Size | License | Min RAM | Est. RTF |
 |---|---|---|---:|---|---:|---:|
 | `bandit-v2-int8` | clean-media | ONNX | 38 MB | CC BY-SA 4.0 | 2.5 GB | 1.5 |
-| `demucs-v4-htdemucs-onnx` | music-4stem | ONNX | 288 MB | CC BY-NC 4.0 | 5 GB | 2.0 |
-| `umxl-4stem-onnx` | music-4stem | ONNX | 431 MB | MIT | 2 GB | 1.0 |
+| `bs-roformer-4stem-onnx` | music-4stem | ONNX | 257 MB | MIT | 4 GB | 8.0 |
 | `deepfilternet3` | denoise | native | 7 MB | MIT OR Apache-2.0 | 512 MB | 0.1 |
 | `whisper-tiny-en` | transcription | whisper | 74 MB | MIT | 512 MB | 0.5 |
 | `whisper-base-en` | transcription | whisper | 141 MB | MIT | 1 GB | 1.0 |
@@ -79,10 +78,13 @@ model means adding an entry (and, ideally, testing it), not shipping a new app.
 
 - **Clean Media:** Bandit v2 INT8 (40 MB, ~1.8 GB peak, roughly 1.5× real time
   on a desktop CPU).
-- **Music stems:** Demucs v4 ONNX for quality; Open-Unmix XL for lighter
-  machines and phones.
+- **Music stems:** BS-RoFormer 4-stem on desktop CPUs. It is the quality
+  replacement for Demucs/Open-Unmix; expect roughly 8× real time on a modest
+  CPU, so long songs take a while. There is no music model for Android in this
+  pass.
 - **Denoise:** DeepFilterNet3 (8 MB, real-time).
-- **Transcription:** Whisper Tiny or Base.
+- **Transcription:** Whisper Tiny or Base, English only. Arabic transcription
+  arrives with the Cohere 2 runtime in the next model phase.
 - **Avoid:** SAM Audio Large (5 GB file / ~7.5 GB peak). SAM Audio Small is
   “advanced” at best on 8 GB.
 

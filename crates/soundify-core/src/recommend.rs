@@ -293,11 +293,11 @@ mod tests {
     }
 
     #[test]
-    fn recommends_demucs_for_music_on_8gb() {
+    fn recommends_bs_roformer_for_music_on_8gb() {
         let catalog = ModelCatalog::builtin().unwrap();
         let best = Recommender::best(&catalog, &device(8192, 6000), Task::Music4Stem)
             .expect("a music model should fit");
-        assert_eq!(best.model.id, "demucs-v4-htdemucs-onnx");
+        assert_eq!(best.model.id, "bs-roformer-4stem-onnx");
     }
 
     #[test]
@@ -314,13 +314,13 @@ mod tests {
     }
 
     #[test]
-    fn rejects_demucs_on_4gb() {
+    fn rejects_bs_roformer_on_3gb() {
         let catalog = ModelCatalog::builtin().unwrap();
-        let results = Recommender::evaluate(&catalog, &device(4096, 2000), Task::Music4Stem);
-        let demucs = results
+        let results = Recommender::evaluate(&catalog, &device(3072, 1500), Task::Music4Stem);
+        let model = results
             .iter()
-            .find(|recommendation| recommendation.model.id == "demucs-v4-htdemucs-onnx")
-            .expect("Demucs is in the catalog");
-        assert_eq!(demucs.verdict, Verdict::NotRecommended);
+            .find(|recommendation| recommendation.model.id == "bs-roformer-4stem-onnx")
+            .expect("BS-RoFormer is in the catalog");
+        assert_eq!(model.verdict, Verdict::NotRecommended);
     }
 }

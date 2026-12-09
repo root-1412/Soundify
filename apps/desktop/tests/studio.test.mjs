@@ -27,7 +27,9 @@ class FakeNode {
   append(...nodes) {
     for (const node of nodes.flat()) {
       if (node === null || node === undefined || node === false) continue;
-      this.children.push(node instanceof FakeNode ? node : new FakeText(String(node)));
+      this.children.push(
+        node instanceof FakeNode || node instanceof FakeText ? node : new FakeText(String(node)),
+      );
     }
   }
 
@@ -73,7 +75,7 @@ globalThis.window = {
   },
 };
 
-const { render } = await import("../src/app/views/studio.js");
+const { render, setStudioMode } = await import("../src/app/views/studio.js");
 
 function findByClass(node, className) {
   if (node instanceof FakeNode) {
@@ -99,6 +101,7 @@ function appState() {
       },
     ],
     studio: {
+      mode: "clean",
       inputPath: "/tmp/opencode/mix48.wav",
       inputName: "mix48.wav",
       modelId: "bandit-v2-int8",
@@ -129,4 +132,40 @@ test("Studio keeps its result after navigating away and back", () => {
   const stems = findByClass(second, "stem-list");
   assert.ok(stems, "returning to Studio re-renders the saved result");
   assert.equal(stems.children.length, 2);
+});
+
+test("Studio switches to Music Stems and renders labeled music stems", () => {
+  const state = appState();
+  state.installed.push({
+    id: "bs-roformer-4stem-onnx",
+    name: "BS-RoFormer 4-Stem",
+    version: "1.0.0",
+    task: "music-4stem",
+    files: [{ path: "/models/bs_roformer.onnx" }],
+  });
+  state.studio.modelId = null;
+  state.studio.result = null;
+
+  const root = new FakeNode("main");
+  render(root, state);
+  setStudioMode("music");
+
+  assert.equal(state.studio.mode, "music");
+  assert.equal(state.studio.modelId, "bs-roformer-4stem-onnx");
+  assert.equal(state.studio.result, null);
+
+  state.studio.result = {
+    output_dir: "/tmp/opencode/music",
+    files: [
+      { label: "drums", path: "/tmp/opencode/music/drums.wav", peak: 0.2 },
+      { label: "vocals", path: "/tmp/opencode/music/vocals.wav", peak: 0.8 },
+    ],
+    peak: 0.8,
+  };
+  render(root, state);
+
+  const stems = findByClass(root, "stem-list");
+  assert.ok(stems);
+  assert.equal(stems.children.length, 2);
+  assert.equal(findByClass(stems, "stem-name").children[0].textContent, "drums");
 });

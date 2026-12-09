@@ -48,21 +48,21 @@
       ]
     },
     {
-      "id": "demucs-v4-htdemucs-onnx",
-      "name": "Demucs v4 (HTDemucs ONNX)",
-      "version": "4.0.0",
+      "id": "bs-roformer-4stem-onnx",
+      "name": "BS-RoFormer 4-Stem",
+      "version": "1.0.0",
       "task": "music-4stem",
       "engine": "onnx",
-      "description": "Best quality-per-resource 4-stem music separator: vocals, drums, bass and other. For desktop machines with at least 6 GB free RAM.",
-      "homepage": "https://github.com/facebookresearch/demucs",
-      "download_page": "https://huggingface.co/MrCitron/demucs-v4-onnx",
-      "license": "CC BY-NC 4.0 (model conversion)",
+      "description": "High-quality 4-stem music separation: drums, bass, other and vocals. Uses 44.1 kHz, 8-second windows and is designed for desktop CPUs.",
+      "homepage": "https://huggingface.co/silverdaw/bs-roformer-rhythm-onnx",
+      "download_page": "https://huggingface.co/silverdaw/bs-roformer-rhythm-onnx",
+      "license": "MIT",
       "files": [
         {
-          "name": "htdemucs.onnx",
-          "url": "https://huggingface.co/MrCitron/demucs-v4-onnx/resolve/main/htdemucs.onnx",
-          "sha256": "7ed6e26883845a16a6d170069a4ff99b8410c2a64d0a2570ed0eb852eea234a2",
-          "size_bytes": 302899058
+          "name": "bs_roformer_4stem_rhythm_fp16.onnx",
+          "url": "https://huggingface.co/silverdaw/bs-roformer-rhythm-onnx/resolve/main/bs_roformer_4stem_rhythm_fp16.onnx",
+          "sha256": "4bac38e42c085b5d69964e2b7ff161318a1315122c10b025c718b20e94d85d6b",
+          "size_bytes": 269457840
         }
       ],
       "requirements": {
@@ -70,87 +70,26 @@
           "windows-x86_64",
           "linux-x86_64"
         ],
-        "min_ram_mb": 5120,
+        "min_ram_mb": 4096,
         "recommended_ram_mb": 6144,
-        "min_free_disk_mb": 512,
+        "min_free_disk_mb": 1024,
         "cpu_features": [
           "avx2"
         ],
-        "estimated_rtf": 2.0,
+        "estimated_rtf": 8.0,
         "stems": [
-          "vocals",
           "drums",
           "bass",
-          "other"
+          "other",
+          "vocals"
         ]
       },
       "quality": 5,
-      "speed": 3,
+      "speed": 2,
       "tags": [
         "recommended",
-        "desktop"
-      ]
-    },
-    {
-      "id": "umxl-4stem-onnx",
-      "name": "Open-Unmix XL (4-stem ONNX)",
-      "version": "1.0.0",
-      "task": "music-4stem",
-      "engine": "onnx",
-      "description": "Light 4-stem separator for low-power machines and phones. Lower quality than Demucs, but much lighter and faster.",
-      "homepage": "https://github.com/sigsep/open-unmix-pytorch",
-      "download_page": "https://huggingface.co/chinedudave06/demucs-onnx",
-      "license": "MIT",
-      "files": [
-        {
-          "name": "umxl_vocals.onnx",
-          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_vocals.onnx",
-          "sha256": "da6c48a21f1231eef0ea61dc00e8e4c6e5c29d37f86685323d68de1e6836c4cb",
-          "size_bytes": 113115263
-        },
-        {
-          "name": "umxl_drums.onnx",
-          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_drums.onnx",
-          "sha256": "541a16016066a499a6df2d18dfb2c34e32e2ce2fdbaaf079febca472094512fa",
-          "size_bytes": 113115263
-        },
-        {
-          "name": "umxl_bass.onnx",
-          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_bass.onnx",
-          "sha256": "7a33d2896c659ae7cd292e070cb8872a69d2b7f36fc2bd21a6ff92ada79dbd42",
-          "size_bytes": 113115263
-        },
-        {
-          "name": "umxl_other.onnx",
-          "url": "https://huggingface.co/chinedudave06/demucs-onnx/resolve/main/umxl_other.onnx",
-          "sha256": "bddc5b3a3117934c5185baa6bf14266d2d164f8b3419259701472268f2bdff20",
-          "size_bytes": 113115263
-        }
-      ],
-      "requirements": {
-        "platforms": [
-          "android-arm64",
-          "android-x86_64",
-          "linux-x86_64",
-          "windows-x86_64"
-        ],
-        "min_ram_mb": 2048,
-        "recommended_ram_mb": 3072,
-        "min_free_disk_mb": 600,
-        "cpu_features": [],
-        "estimated_rtf": 1.0,
-        "stems": [
-          "vocals",
-          "drums",
-          "bass",
-          "other"
-        ]
-      },
-      "quality": 3,
-      "speed": 4,
-      "tags": [
-        "light",
-        "mobile"
+        "desktop",
+        "44khz"
       ]
     },
     {

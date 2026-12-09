@@ -9,8 +9,7 @@ its license before installation.
 | Model | License | Notes |
 |---|---|---|
 | Bandit v2 (INT8 ONNX) | CC BY-SA 4.0 (weights), Apache-2.0 (code) | ONNX conversion by FFmpegGUI |
-| Demucs v4 (HTDemucs ONNX) | MIT (code), CC BY-NC 4.0 (conversion) | Non-commercial model conversion; link only |
-| Open-Unmix XL (4-stem ONNX) | MIT | Four per-stem ONNX files |
+| BS-RoFormer 4-stem (ONNX) | MIT | ONNX export by silverdaw; trained on MUSDB18-HQ |
 | DeepFilterNet3 | MIT OR Apache-2.0 | Code and weights |
 | Whisper (ggml) | MIT | whisper.cpp conversion |
 | SAM Audio Small/Large (GGUF) | SAM License | Access to the original weights may be gated |

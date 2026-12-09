@@ -12,7 +12,9 @@ use soundify_core::{
     current_platform_key, HardwareProfile, InstalledModel, ModelCatalog, SoundifySettings,
     UpdateManifest,
 };
-use soundify_engine::{separate_file, SeparationOptions};
+use soundify_engine::{
+    BsRoformerModel, MusicSeparationOptions, SeparationOptions, separate_file,
+};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Serialize)]
@@ -83,6 +85,20 @@ struct SeparationOutcome {
     output_dir: String,
     files: Vec<String>,
     peak_clean: f32,
+}
+
+#[derive(Serialize)]
+struct MusicStemFile {
+    label: String,
+    path: String,
+    peak: f32,
+}
+
+#[derive(Serialize)]
+struct MusicSeparationOutcome {
+    output_dir: String,
+    files: Vec<MusicStemFile>,
+    peak: f32,
 }
 
 const DEFAULT_UPDATE_URL: &str =
@@ -242,9 +258,58 @@ fn separation_dir(root: Option<PathBuf>) -> PathBuf {
     });
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
+        .map(|duration| duration.as_nanos())
         .unwrap_or(0);
     base.join(format!("run-{stamp}"))
+}
+
+fn music_separation_dir(root: Option<PathBuf>) -> PathBuf {
+    let base = root.unwrap_or_else(|| {
+        dirs::data_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Soundify")
+            .join("music-separations")
+    });
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    base.join(format!("run-{stamp}"))
+}
+
+fn decode_to_wav(input: &str, output: &Path, sample_rate: u32) -> Result<(), String> {
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let ffmpeg = std::env::var("SOUNDIFY_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string());
+    let result = std::process::Command::new(&ffmpeg)
+        .arg("-y")
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-i")
+        .arg(input)
+        .arg("-vn")
+        .arg("-ac")
+        .arg("2")
+        .arg("-ar")
+        .arg(sample_rate.to_string())
+        .arg("-c:a")
+        .arg("pcm_f32le")
+        .arg(output)
+        .output()
+        .map_err(|error| format!("could not run ffmpeg ({ffmpeg}): {error}"))?;
+    if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let detail = stderr.trim();
+        let detail = if detail.is_empty() {
+            "no ffmpeg error output"
+        } else {
+            detail
+        };
+        return Err(format!("ffmpeg could not decode the input file: {detail}"));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -318,6 +383,82 @@ async fn run_separation(
             output_dir: result.output_dir.display().to_string(),
             files,
             peak_clean: soundify_engine::wav::peak(&result.clean),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn run_music_separation(
+    app: tauri::AppHandle,
+    model_path: String,
+    input_path: String,
+) -> Result<MusicSeparationOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = SoundifySettings::load();
+        let threads = settings.effective_threads();
+        let output_dir =
+            music_separation_dir(settings.output_dir.clone().map(PathBuf::from));
+        std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
+
+        let temporary = cache_audio_path();
+        decode_to_wav(&input_path, &temporary, 44_100)?;
+        let input = match soundify_engine::read_wav(&temporary) {
+            Ok(input) => input,
+            Err(error) => {
+                let _ = std::fs::remove_file(&temporary);
+                return Err(error.to_string());
+            }
+        };
+        let _ = std::fs::remove_file(&temporary);
+
+        let mut model = BsRoformerModel::load(Path::new(&model_path), threads)
+            .map_err(|error| error.to_string())?;
+        let options = MusicSeparationOptions {
+            threads,
+            ..MusicSeparationOptions::default()
+        };
+        let mut last_percent = -1i32;
+        let stems = model
+            .separate(&input, &options, &mut |fraction, stage| {
+                let percent = (fraction * 100.0).round() as i32;
+                if percent != last_percent {
+                    last_percent = percent;
+                    let _ = app.emit(
+                        "music-separation-progress",
+                        serde_json::json!({ "fraction": fraction, "stage": stage }),
+                    );
+                }
+            })
+            .map_err(|error| error.to_string())?;
+
+        let mut files = Vec::with_capacity(4);
+        for (label, file_name, audio) in [
+            ("Drums", "drums.wav", &stems.drums),
+            ("Bass", "bass.wav", &stems.bass),
+            ("Other", "other.wav", &stems.other),
+            ("Vocals", "vocals.wav", &stems.vocals),
+        ] {
+            let path = output_dir.join(file_name);
+            soundify_engine::write_pcm16(&path, audio, 1.0)
+                .map_err(|error| error.to_string())?;
+            files.push(MusicStemFile {
+                label: label.to_string(),
+                path: path.display().to_string(),
+                peak: soundify_engine::wav::peak(audio),
+            });
+        }
+
+        let peak = files
+            .iter()
+            .map(|file| file.peak)
+            .fold(0f32, f32::max);
+
+        Ok(MusicSeparationOutcome {
+            output_dir: output_dir.display().to_string(),
+            files,
+            peak,
         })
     })
     .await
@@ -557,6 +698,7 @@ fn main() {
             check_update,
             open_download_page,
             run_separation,
+            run_music_separation,
             prepare_audio,
             render_mix,
             render_editor,

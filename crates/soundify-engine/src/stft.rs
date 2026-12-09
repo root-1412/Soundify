@@ -35,6 +35,7 @@ pub struct Stft {
     window: Vec<f32>,
     model_scale: f32,
     fft_scale: f32,
+    inverse_scale: f32,
     forward: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
 }
@@ -66,9 +67,19 @@ impl Stft {
             window,
             model_scale,
             fft_scale,
+            inverse_scale: fft_scale,
             forward,
             inverse,
         }
+    }
+
+    /// STFT with no `1/sqrt(N)` scaling, matching `torch.stft(..., normalized=False)`.
+    pub fn new_unnormalized(n_fft: usize, hop: usize) -> Self {
+        let mut stft = Self::new(n_fft, hop);
+        stft.fft_scale = 1.0;
+        stft.inverse_scale = 1.0 / n_fft as f32;
+        stft.model_scale = 1.0;
+        stft
     }
 
     pub fn bins(&self) -> usize {
@@ -162,7 +173,58 @@ impl Stft {
             let offset = frame * self.hop;
             for i in 0..n {
                 let w = self.window[i];
-                out[offset + i] += buffer[i].re * self.fft_scale * w;
+                out[offset + i] += buffer[i].re * self.inverse_scale * w;
+                weight[offset + i] += w * w;
+            }
+        }
+
+        let mut result = vec![0f32; length];
+        for i in 0..length {
+            let w = weight[pad + i];
+            result[i] = if w > 1e-8 { out[pad + i] / w } else { 0.0 };
+        }
+        result
+    }
+
+    /// Reconstruct `length` samples from an already-masked spectrum.
+    ///
+    /// `re` and `im` are laid out `[bins][frames]`. This is used by models
+    /// that return the masked spectrum itself (BS-RoFormer) rather than a mask.
+    pub fn inverse_from_spectrum(
+        &self,
+        spec: &Spectrum,
+        re: &[f32],
+        im: &[f32],
+        length: usize,
+    ) -> Vec<f32> {
+        let expected = spec.bins * spec.frames;
+        assert!(
+            re.len() >= expected && im.len() >= expected,
+            "spectrum is too small for the stated shape"
+        );
+
+        let n = self.n_fft;
+        let pad = n / 2;
+        let mut out = vec![0f32; length + n];
+        let mut weight = vec![0f32; length + n];
+        let mut buffer = vec![Complex32::default(); n];
+
+        for frame in 0..spec.frames {
+            for (bin, slot) in buffer.iter_mut().take(spec.bins).enumerate() {
+                let index = spec.index(bin, frame);
+                *slot = Complex32::new(re[index], im[index]);
+            }
+            for (bin, slot) in buffer.iter_mut().enumerate().skip(spec.bins) {
+                let mirror = n - bin;
+                let index = spec.index(mirror, frame);
+                *slot = Complex32::new(re[index], -im[index]);
+            }
+
+            self.inverse.process(&mut buffer);
+            let offset = frame * self.hop;
+            for i in 0..n {
+                let w = self.window[i];
+                out[offset + i] += buffer[i].re * self.inverse_scale * w;
                 weight[offset + i] += w * w;
             }
         }
@@ -266,5 +328,70 @@ mod tests {
         let spec = stft.forward(&vec![0f32; 48_000]);
         assert_eq!(spec.bins, 1025);
         assert_eq!(spec.frames, 1 + 48_000 / 512);
+    }
+
+    #[test]
+    fn unnormalized_round_trip_44100() {
+        let stft = Stft::new_unnormalized(2048, 441);
+        let length = 352_800;
+        let mut signal = Vec::with_capacity(length);
+        for i in 0..length {
+            let t = i as f32 / 44_100.0;
+            signal.push(
+                0.4 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
+                    + 0.2 * (2.0 * std::f32::consts::PI * 1234.0 * t).sin(),
+            );
+        }
+
+        let spec = stft.forward(&signal);
+        assert_eq!(spec.bins, 1025);
+        assert_eq!(spec.frames, 801);
+
+        let rebuilt = stft.inverse_from_spectrum(&spec, &spec.re, &spec.im, length);
+        let max_error = signal
+            .iter()
+            .zip(rebuilt.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(max_error < 1e-4, "max reconstruction error {max_error}");
+    }
+
+    #[test]
+    fn unnormalized_spectrum_matches_direct_dft() {
+        let stft = Stft::new_unnormalized(2048, 441);
+        let signal: Vec<f32> = (0..2048)
+            .map(|i| {
+                let t = i as f32 / 44_100.0;
+                0.4 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
+                    + 0.2 * (2.0 * std::f32::consts::PI * 1234.0 * t).sin()
+            })
+            .collect();
+        let spec = stft.forward(&signal);
+        let padded = reflect_pad(&signal, stft.n_fft / 2);
+
+        assert_eq!(spec.frames, 1 + signal.len() / stft.hop);
+        for frame in [0usize, 2] {
+            for bin in [0usize, 1, 10, 100, 512, 1024] {
+                let mut re = 0.0f64;
+                let mut im = 0.0f64;
+                for n in 0..stft.n_fft {
+                    let angle = -2.0 * PI * bin as f64 * n as f64 / stft.n_fft as f64;
+                    let value = padded[frame * stft.hop + n] * stft.window[n];
+                    re += value as f64 * angle.cos();
+                    im += value as f64 * angle.sin();
+                }
+                let index = spec.index(bin, frame);
+                assert!(
+                    (spec.re[index] as f64 - re).abs() < 1e-3,
+                    "real bin {bin} frame {frame}: {} vs {re}",
+                    spec.re[index]
+                );
+                assert!(
+                    (spec.im[index] as f64 - im).abs() < 1e-3,
+                    "imag bin {bin} frame {frame}: {} vs {im}",
+                    spec.im[index]
+                );
+            }
+        }
     }
 }
