@@ -46,6 +46,10 @@ export function syncNav() {
   document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.tab === state.tab);
   });
+  const subbar = document.getElementById("subbar");
+  if (subbar) {
+    subbar.classList.toggle("hidden", !["mixer", "editor"].includes(state.tab));
+  }
 }
 
 export async function renderCurrentView() {
@@ -112,6 +116,10 @@ export function setupRouter() {
   const queryTab = tabFromUrl();
   if (new URLSearchParams(window.location.search).has("tab")) state.tab = queryTab;
   syncNav();
+
+  document.getElementById("back-button")?.addEventListener("click", () => {
+    setTab("projects");
+  });
 
   window.addEventListener("popstate", () => {
     state.tab = tabFromUrl();
