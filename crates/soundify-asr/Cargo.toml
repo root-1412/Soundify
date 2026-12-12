@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 anyhow = "1"
+serde = { version = "1", features = ["derive"] }
 soundify-engine = { path = "../soundify-engine" }
 crispasr = { git = "https://github.com/CrispStrobe/CrispASR", tag = "v0.8.59" }
 
