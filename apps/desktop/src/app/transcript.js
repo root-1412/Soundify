@@ -105,8 +105,13 @@ export function languageLabel(code) {
 }
 
 /**
- * The text of one segment, without stray whitespace.
+ * The text of one segment, on a single line.
+ *
+ * Line breaks and repeated spaces are collapsed, so a cue can never break
+ * the structure of an exported subtitle file.
  */
 function segmentText(segment) {
-  return String(segment?.text ?? "").trim();
+  return String(segment?.text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
 }

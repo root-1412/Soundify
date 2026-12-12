@@ -6,7 +6,7 @@ import { formatMb, formatMinutes, modelSizeMb } from "../format.js";
 
 const ACTIONABLE_TASKS = ["clean-media", "music-4stem", "transcription"];
 
-const TASK_META = {
+export const TASK_META = {
   "clean-media": {
     title: "Clean Media",
     subtitle: "Dialogue · Music · Sound effects",
@@ -19,7 +19,7 @@ const TASK_META = {
   transcription: {
     title: "Transcribe",
     subtitle: "Speech to text",
-    note: "Installs now; the Transcribe tool arrives in a later phase.",
+    note: "Used by the Transcribe tool to turn speech into text.",
   },
 };
 

@@ -25,20 +25,13 @@ const LANGUAGES = [
 let activeState = null;
 let refs = null;
 let progressListening = false;
-let renderedResultKey = null;
+let lastRenderedResult = null;
 
 /**
  * The installed models that can transcribe speech.
  */
 export function transcriptionModels(appState) {
   return (appState?.installed ?? []).filter((model) => model.task === "transcription");
-}
-
-function resultKey(result) {
-  if (!result) return "";
-  const segments = segmentsOf(result);
-  const last = segments[segments.length - 1];
-  return `${result.language ?? ""}|${segments.length}|${last?.end ?? ""}`;
 }
 
 /**
@@ -51,10 +44,10 @@ function exportStem() {
 }
 
 function build() {
-  renderedResultKey = null;
+  lastRenderedResult = null;
   const root = h("section", { class: "view-transcribe" });
 
-  const fileValue = h("span", { class: "transcribe-value" }, "No file selected");
+  const fileValue = h("output", { class: "transcribe-value", id: "transcribe-file" }, "No file selected");
   const chooseButton = button("Choose file", "secondary", pickTranscribeFile);
   const modelSelect = h("select", {
     class: "transcribe-select",
@@ -91,7 +84,7 @@ function build() {
       h(
         "div",
         { class: "transcribe-field" },
-        h("label", {}, "Source file"),
+        h("label", { for: "transcribe-file" }, "Source file"),
         h("div", { class: "transcribe-value-row" }, fileValue, chooseButton),
       ),
       h(
@@ -121,6 +114,7 @@ function build() {
   refs = {
     root,
     fileValue,
+    chooseButton,
     modelSelect,
     modelNote,
     goModels,
@@ -171,13 +165,14 @@ function renderResult() {
   if (!result) {
     refs.result.classList.add("hidden");
     refs.result.replaceChildren();
-    renderedResultKey = null;
+    lastRenderedResult = null;
     return;
   }
 
-  const key = resultKey(result);
-  if (key === renderedResultKey) return;
-  renderedResultKey = key;
+  // The result object is the cache key: a new object is always repainted,
+  // even when it holds the same segments as the one before it.
+  if (result === lastRenderedResult) return;
+  lastRenderedResult = result;
 
   const segments = segmentsOf(result);
   const hasSegments = segments.length > 0;
@@ -256,6 +251,9 @@ export function renderTranscribe() {
     : "Install a transcription model in Models.";
   refs.goModels.classList.toggle("hidden", installed.length > 0);
 
+  // The source file cannot change while a run is in flight, so the old
+  // transcript can never be shown under a new file name.
+  refs.chooseButton.disabled = transcribe.running;
   refs.languageSelect.value = transcribe.language || "auto";
   refs.languageSelect.disabled = transcribe.running;
 
@@ -321,7 +319,7 @@ export async function pickTranscribeFile() {
     transcribe.result = null;
     transcribe.progress = 0;
     transcribe.stage = "";
-    renderedResultKey = null;
+    lastRenderedResult = null;
     renderTranscribe();
   } catch (error) {
     toast(String(error), "error");
@@ -348,7 +346,7 @@ export async function runTranscription() {
   transcribe.progress = 0;
   transcribe.stage = "Starting…";
   transcribe.result = null;
-  renderedResultKey = null;
+  lastRenderedResult = null;
   renderTranscribe();
 
   try {

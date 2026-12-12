@@ -55,6 +55,20 @@ test("toVtt has no cue numbers", () => {
   assert.equal(vtt.includes("1\n00:00:01.250"), false);
 });
 
+test("toSrt keeps a cue on one line when the text has a line break", () => {
+  const srt = toSrt([{ start: 0, end: 1, text: "سطر\nثانٍ" }]);
+  assert.equal(srt, "1\n00:00:00,000 --> 00:00:01,000\nسطر ثانٍ\n");
+});
+
+test("toVtt keeps a cue on one line when the text has a line break", () => {
+  const vtt = toVtt([{ start: 0, end: 1, text: "first\nsecond" }]);
+  assert.equal(vtt, "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nfirst second\n\n");
+});
+
+test("plainText collapses a line break inside a segment", () => {
+  assert.equal(plainText([{ start: 0, end: 1, text: "first\nsecond" }]), "first second");
+});
+
 test("plainText joins the segment text with newlines", () => {
   const text = plainText([
     { start: 0, end: 1, text: "مرحبا" },

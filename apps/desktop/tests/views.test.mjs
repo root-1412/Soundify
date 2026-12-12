@@ -116,6 +116,16 @@ function nodeText(node) {
   return node.children.map(nodeText).join("");
 }
 
+function findButton(node, text) {
+  if (!(node instanceof FakeNode)) return null;
+  if (node.tagName === "button" && nodeText(node) === text) return node;
+  for (const child of node.children) {
+    const found = findButton(child, text);
+    if (found) return found;
+  }
+  return null;
+}
+
 const home = await import("../src/app/views/home.js");
 const mixer = await import("../src/app/views/mixer.js");
 const editor = await import("../src/app/views/editor.js");
@@ -256,4 +266,42 @@ test("Transcribe only offers the installed transcription models", () => {
     models.map((model) => model.id),
     ["cohere-nano", "cohere-q5"],
   );
+});
+
+test("Transcribe locks the source file while a run is in flight", () => {
+  const root = new FakeNode("main");
+  const state = transcribeState({ inputPath: "/home/me/talk.wav", inputName: "talk.wav" });
+  transcribe.render(root, state);
+  assert.equal(findButton(root, "Choose file").disabled, false);
+
+  state.transcribe.running = true;
+  transcribe.render(root, state);
+  assert.equal(findButton(root, "Choose file").disabled, true);
+
+  state.transcribe.running = false;
+  transcribe.render(root, state);
+  assert.equal(findButton(root, "Choose file").disabled, false);
+});
+
+test("Transcribe repaints a result with the same shape but different text", () => {
+  const root = new FakeNode("main");
+  const state = transcribeState({
+    result: {
+      language: "ar",
+      segments: [{ start: 0, end: 1, text: "أولى" }],
+      text: "أولى",
+    },
+  });
+  transcribe.render(root, state);
+  assert.deepEqual(collectByClass(root, "segment-text").map(nodeText), ["أولى"]);
+
+  // The same shape with different text is a different result and must be
+  // painted again instead of being served from a stale cache.
+  state.transcribe.result = {
+    language: "ar",
+    segments: [{ start: 0, end: 1, text: "ثانية" }],
+    text: "ثانية",
+  };
+  transcribe.render(root, state);
+  assert.deepEqual(collectByClass(root, "segment-text").map(nodeText), ["ثانية"]);
 });

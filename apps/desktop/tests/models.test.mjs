@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { visibleTaskGroups } from "../src/app/views/models.js";
+import { TASK_META, visibleTaskGroups } from "../src/app/views/models.js";
 
 test("visibleTaskGroups keeps only actionable tools in product order", () => {
   const groups = [
@@ -22,4 +22,13 @@ test("visibleTaskGroups tolerates missing groups", () => {
   assert.deepEqual(visibleTaskGroups([{ task: "clean-media" }]).map((group) => group.task), [
     "clean-media",
   ]);
+});
+
+test("the transcription note points at the Transcribe tool", () => {
+  assert.match(TASK_META.transcription.note, /Transcribe/);
+  assert.doesNotMatch(TASK_META.transcription.note, /later phase/);
+});
+
+test("the music note still points at Studio", () => {
+  assert.match(TASK_META["music-4stem"].note, /Studio/);
 });

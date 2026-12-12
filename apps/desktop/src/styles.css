@@ -1096,6 +1096,7 @@ h3 {
 }
 
 .transcribe-value {
+  display: block;
   min-width: 0;
   flex: 1;
   overflow: hidden;
@@ -1147,7 +1148,7 @@ h3 {
   margin-top: 14px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--panel-2);
 }
 
