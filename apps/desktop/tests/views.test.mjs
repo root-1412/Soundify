@@ -22,7 +22,8 @@ class FakeNode {
   append(...nodes) {
     for (const node of nodes.flat()) {
       if (node === null || node === undefined || node === false) continue;
-      this.children.push(node instanceof FakeNode ? node : new FakeText(String(node)));
+      if (node instanceof FakeNode || node instanceof FakeText) this.children.push(node);
+      else this.children.push(new FakeText(String(node)));
     }
   }
 
@@ -101,17 +102,57 @@ function countByClass(node, className) {
   return total;
 }
 
+function collectByClass(node, className) {
+  const found = [];
+  if (!(node instanceof FakeNode)) return found;
+  if (String(node.className).split(/\s+/).includes(className)) found.push(node);
+  for (const child of node.children) found.push(...collectByClass(child, className));
+  return found;
+}
+
+function nodeText(node) {
+  if (node instanceof FakeText) return node.textContent;
+  if (!(node instanceof FakeNode)) return String(node ?? "");
+  return node.children.map(nodeText).join("");
+}
+
 const home = await import("../src/app/views/home.js");
 const mixer = await import("../src/app/views/mixer.js");
 const editor = await import("../src/app/views/editor.js");
+const transcribe = await import("../src/app/views/transcribe.js");
 
-test("Home renders three working action cards without a disabled Start card", () => {
+function transcribeState(overrides = {}) {
+  return {
+    tab: "transcribe",
+    installed: [],
+    transcribe: {
+      inputPath: null,
+      inputName: null,
+      modelId: null,
+      language: "auto",
+      running: false,
+      stage: "",
+      progress: 0,
+      result: null,
+      ...overrides,
+    },
+  };
+}
+
+test("Home renders four working action cards without a disabled Start card", () => {
   const root = new FakeNode("main");
   home.render(root, {});
-  assert.equal(countByClass(root, "home-action"), 3);
+  assert.equal(countByClass(root, "home-action"), 4);
   assert.equal(countByClass(root, "home-action-disabled"), 0);
-  const label = findByClass(root, "home-action-label");
-  assert.ok(label);
+  const labels = collectByClass(root, "home-action-label").map(nodeText);
+  assert.deepEqual(labels, ["Start a project", "Edit audio", "Clean audio", "Transcribe"]);
+  const captions = collectByClass(root, "home-action-caption").map(nodeText);
+  assert.deepEqual(captions, [
+    "Mix stems on one clock",
+    "Trim, fade, and export",
+    "Separate dialogue and music",
+    "Speech to text",
+  ]);
 });
 
 test("Mixer starts empty and exposes a renderable transport", () => {
@@ -144,4 +185,75 @@ test("Editor starts with an empty canvas state and disabled export", () => {
   });
   assert.equal(findByClass(root, "editor-canvas") !== null, true);
   editor.unmount();
+});
+
+test("Transcribe lists the installed transcription models only", () => {
+  const root = new FakeNode("main");
+  const state = transcribeState();
+  state.installed = [
+    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media", files: [] },
+    { id: "cohere-nano", name: "Cohere Transcribe 2 Nano", version: "1.0.0", task: "transcription", files: [] },
+    { id: "cohere-q5", name: "Cohere Transcribe 2", version: "1.0.0", task: "transcription", files: [] },
+  ];
+  transcribe.render(root, state);
+  const select = findByClass(root, "transcribe-select");
+  const options = select.children.filter((node) => node.tagName === "option");
+  assert.equal(options.length, 2);
+  assert.deepEqual(
+    options.map((option) => option.children.map(nodeText).join("")),
+    ["Cohere Transcribe 2 Nano · 1.0.0", "Cohere Transcribe 2 · 1.0.0"],
+  );
+});
+
+test("Transcribe shows the segments of a finished transcript", () => {
+  const root = new FakeNode("main");
+  const state = transcribeState({
+    inputPath: "/home/me/talk.wav",
+    inputName: "talk.wav",
+    result: {
+      language: "ar",
+      segments: [
+        { start: 0, end: 2.5, text: "مرحبا" },
+        { start: 65.5, end: 67, text: "بالعالم" },
+      ],
+      text: "مرحبا\nبالعالم",
+    },
+  });
+  transcribe.render(root, state);
+
+  assert.equal(nodeText(findByClass(root, "transcript-language")), "Arabic");
+  const times = collectByClass(root, "segment-time").map(nodeText);
+  assert.deepEqual(times, ["00:00.0", "01:05.5"]);
+  const texts = collectByClass(root, "segment-text");
+  assert.deepEqual(texts.map(nodeText), ["مرحبا", "بالعالم"]);
+  for (const text of texts) assert.equal(text.attributes.dir, "auto");
+  assert.equal(findByClass(root, "transcript-empty"), null);
+  assert.equal(countByClass(root, "transcript-actions") > 0, true);
+});
+
+test("Transcribe reports no speech and disables the exports for an empty transcript", () => {
+  const root = new FakeNode("main");
+  const state = transcribeState({
+    result: { language: "ar", segments: [], text: "" },
+  });
+  transcribe.render(root, state);
+
+  assert.equal(nodeText(findByClass(root, "transcript-empty")), "No speech detected.");
+  const actions = collectByClass(root, "transcript-actions")[0];
+  const buttons = actions.children.filter((node) => node.tagName === "button");
+  assert.equal(buttons.length, 4);
+  for (const button of buttons) assert.equal(button.disabled, true);
+});
+
+test("Transcribe only offers the installed transcription models", () => {
+  const installed = [
+    { id: "cohere-nano", name: "Cohere Transcribe 2 Nano", version: "1.0.0", task: "transcription" },
+    { id: "cohere-q5", name: "Cohere Transcribe 2", version: "1.0.0", task: "transcription" },
+    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media" },
+  ];
+  const models = transcribe.transcriptionModels({ installed });
+  assert.deepEqual(
+    models.map((model) => model.id),
+    ["cohere-nano", "cohere-q5"],
+  );
 });

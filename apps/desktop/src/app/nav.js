@@ -1,6 +1,6 @@
 export const TABS = ["home", "projects", "models", "studio"];
 
-export const VIEW_TABS = [...TABS, "mixer", "editor", "settings"];
+export const VIEW_TABS = [...TABS, "mixer", "editor", "settings", "transcribe"];
 
 export function isKnownTab(value) {
   return VIEW_TABS.includes(value);
