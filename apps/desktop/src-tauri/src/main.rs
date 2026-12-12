@@ -277,7 +277,16 @@ fn music_separation_dir(root: Option<PathBuf>) -> PathBuf {
     base.join(format!("run-{stamp}"))
 }
 
-fn decode_to_wav(input: &str, output: &Path, sample_rate: u32) -> Result<(), String> {
+/// Decode a media file into a float PCM WAV.
+///
+/// `channels` is the channel count ffmpeg mixes down to, so callers that only
+/// need one track can ask for mono instead of paying for a stereo buffer.
+fn decode_to_wav(
+    input: &str,
+    output: &Path,
+    sample_rate: u32,
+    channels: u32,
+) -> Result<(), String> {
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -291,7 +300,7 @@ fn decode_to_wav(input: &str, output: &Path, sample_rate: u32) -> Result<(), Str
         .arg(input)
         .arg("-vn")
         .arg("-ac")
-        .arg("2")
+        .arg(channels.to_string())
         .arg("-ar")
         .arg(sample_rate.to_string())
         .arg("-c:a")
@@ -403,7 +412,7 @@ async fn run_music_separation(
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
 
         let temporary = cache_audio_path();
-        decode_to_wav(&input_path, &temporary, 44_100)?;
+        decode_to_wav(&input_path, &temporary, 44_100, 2)?;
         let input = match soundify_engine::read_wav(&temporary) {
             Ok(input) => input,
             Err(error) => {
@@ -664,6 +673,9 @@ const STAGE_FAILED: &str = "Failed";
 /// Sample rate the transcription backend expects.
 const TRANSCRIBE_SAMPLE_RATE: u32 = 16_000;
 
+/// Channel count the transcription backend expects: one track only.
+const TRANSCRIBE_CHANNELS: u32 = 1;
+
 /// Emit one `transcription-progress` event for the transcribe view.
 fn emit_transcription_progress(app: &tauri::AppHandle, fraction: f32, stage: &str) {
     let _ = app.emit(
@@ -689,9 +701,15 @@ async fn transcribe_audio(
         let threads = settings.effective_threads();
 
         // The backend wants 16 kHz mono PCM, so decode the source once into
-        // the cache and mix the channels down before the model sees it.
+        // the cache, as a single track, and mix the channels down before the
+        // model sees it.
         let temporary = cache_audio_path();
-        if let Err(error) = decode_to_wav(&input_path, &temporary, TRANSCRIBE_SAMPLE_RATE) {
+        if let Err(error) = decode_to_wav(
+            &input_path,
+            &temporary,
+            TRANSCRIBE_SAMPLE_RATE,
+            TRANSCRIBE_CHANNELS,
+        ) {
             let _ = std::fs::remove_file(&temporary);
             emit_transcription_progress(&app, 0.0, STAGE_FAILED);
             return Err(error);
@@ -712,6 +730,9 @@ async fn transcribe_audio(
                 return Err(error.to_string());
             }
         };
+        // Release the decoded buffer before the model is loaded, so the
+        // samples are not held in memory twice during inference.
+        drop(decoded);
 
         emit_transcription_progress(&app, 0.05, STAGE_LOADING_MODEL);
         let model = match soundify_asr::TranscribeModel::load(Path::new(&model_path), threads) {
