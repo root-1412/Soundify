@@ -216,6 +216,23 @@ fn split_segment_into_cues(segment: &crispasr::SessionSegment) -> Vec<Transcript
         }];
     }
 
+    // Word timings are only trustworthy when the words cover the segment
+    // text. A chunk whose alignment failed still carries its text, so keeping
+    // the segment as one cue preserves speech that would otherwise vanish from
+    // the transcript and every export.
+    let words_text = words
+        .iter()
+        .map(|word| word.text.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if comparable_text(&words_text) != comparable_text(segment.text.trim()) {
+        return vec![TranscriptSegment {
+            start: segment.start,
+            end: segment.end,
+            text: segment.text.trim().to_string(),
+        }];
+    }
+
     let mut cues = Vec::new();
     let mut current: Vec<&crispasr::SessionWord> = Vec::new();
 
@@ -261,6 +278,17 @@ fn cue_from_words(words: &[&crispasr::SessionWord]) -> TranscriptSegment {
         end: words.last().map(|word| word.end).unwrap_or_default(),
         text,
     }
+}
+
+/// Compare text ignoring whitespace and punctuation.
+///
+/// Word-level timings may omit punctuation while the segment text keeps it;
+/// that alone does not mean text was lost. Letters and digits surviving on
+/// both sides is the actual coverage check.
+fn comparable_text(text: &str) -> String {
+    text.chars()
+        .filter(|character| character.is_alphanumeric())
+        .collect()
 }
 
 /// Whether a word ends with punctuation that closes a cue.
@@ -481,7 +509,7 @@ mod tests {
     #[test]
     fn splits_a_segment_into_cues_when_a_cue_would_run_too_long() {
         let segments = segments_from_backend(&[segment(
-            "أ ب ج د هـ و ز ح ط ي",
+            "أ ب ج د",
             0.0,
             8.0,
             vec![
@@ -506,7 +534,12 @@ mod tests {
                 word(&format!("كلمة{index}"), start, start + 0.1)
             })
             .collect();
-        let segments = segments_from_backend(&[segment("كلمة", 0.0, 2.5, words)]);
+        let text = words
+            .iter()
+            .map(|entry| entry.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let segments = segments_from_backend(&[segment(&text, 0.0, 2.5, words)]);
 
         assert_eq!(segments.len(), 2);
         assert_eq!(segments[0].text.split(' ').count(), 12);
@@ -514,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_words_without_timestamps_or_text() {
+    fn keeps_full_segment_text_when_the_word_list_is_incomplete() {
         let segments = segments_from_backend(&[segment(
             "مرحبا بالعالم تجميل",
             0.0,
@@ -527,9 +560,26 @@ mod tests {
             ],
         )]);
 
+        // Dropping the words that lack timestamps would silently lose
+        // "مرحبا" from the transcript and every export, so the segment text is
+        // kept as one cue instead of trusting partial word coverage.
         assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].text, "بالعالم تجميل");
-        assert_eq!((segments[0].start, segments[0].end), (0.5, 1.5));
+        assert_eq!(segments[0].text, "مرحبا بالعالم تجميل");
+        assert_eq!((segments[0].start, segments[0].end), (0.0, 1.5));
+    }
+
+    #[test]
+    fn keeps_full_segment_text_when_words_cover_only_part_of_it() {
+        let segments = segments_from_backend(&[segment(
+            "أهلا وسهلا بالعالم",
+            0.0,
+            2.0,
+            vec![word("أهلا", 0.0, 0.4), word("وسهلا", 0.5, 0.9)],
+        )]);
+
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].text, "أهلا وسهلا بالعالم");
+        assert_eq!((segments[0].start, segments[0].end), (0.0, 2.0));
     }
 
     #[test]

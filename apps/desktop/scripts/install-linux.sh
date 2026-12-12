@@ -16,26 +16,16 @@ echo "Building Soundify (embedded frontend)…"
 # leaves the webview pointing at localhost:1420.
 npm run tauri -- build --no-bundle
 
-# The CrispASR transcription runtime is linked into the binary, but its shared
-# objects are built next to the sources and are not next to the executable.
-# Ship them in an app-local directory and start the app through a wrapper that
-# puts that directory on LD_LIBRARY_PATH.
-CRISP_LIB="$(find src-tauri/target/release/build -path '*/out/crispasr-build/src/libcrispasr.so' -print -quit 2>/dev/null || true)"
-if [ -z "$CRISP_LIB" ]; then
-  echo "error: the CrispASR transcription runtime was not built." >&2
-  echo "       Expected src-tauri/target/release/build/*/out/crispasr-build/src/libcrispasr.so" >&2
-  echo "       Rebuild with: cd apps/desktop && npm run tauri -- build --no-bundle" >&2
-  exit 1
-fi
-CRISP_BUILD_DIR="$(dirname "$(dirname "$CRISP_LIB")")"
-
+# The transcription runtime is linked into the binary. `build.rs` copies its
+# shared objects next to the release binary and gives the binary an `$ORIGIN`
+# rpath, so ship those exact files in an app-local directory and start the app
+# through a wrapper that puts that directory on LD_LIBRARY_PATH as well.
 shopt -s nullglob
-
-CRISP_LIBS=("$CRISP_BUILD_DIR"/src/libcrispasr.so*)
-GGML_LIBS=("$CRISP_BUILD_DIR"/ggml/src/libggml*.so*)
+CRISP_LIBS=(src-tauri/target/release/libcrispasr.so*)
+GGML_LIBS=(src-tauri/target/release/libggml*.so*)
 if [ "${#CRISP_LIBS[@]}" -eq 0 ] || [ "${#GGML_LIBS[@]}" -eq 0 ]; then
-  echo "error: the CrispASR runtime libraries are incomplete in $CRISP_BUILD_DIR." >&2
-  echo "       Expected libcrispasr.so* in src/ and libggml*.so* in ggml/src/." >&2
+  echo "error: the CrispASR runtime libraries were not copied next to the binary." >&2
+  echo "       Expected src-tauri/target/release/libcrispasr.so* and libggml*.so*." >&2
   echo "       Rebuild with: cd apps/desktop && npm run tauri -- build --no-bundle" >&2
   exit 1
 fi
@@ -47,8 +37,10 @@ cp -a "${CRISP_LIBS[@]}" "$LIB_DIR/"
 cp -a "${GGML_LIBS[@]}" "$LIB_DIR/"
 
 # The binary itself lives in the runtime directory, so the wrapper finds the
-# libraries next to it.
-install -Dm755 src-tauri/target/release/soundify-desktop "$LIB_DIR/soundify-desktop.bin"
+# libraries next to it. Install through a temporary name so replacing a
+# running app cannot fail with ETXTBSY.
+install -Dm755 src-tauri/target/release/soundify-desktop "$LIB_DIR/soundify-desktop.bin.tmp"
+mv -f "$LIB_DIR/soundify-desktop.bin.tmp" "$LIB_DIR/soundify-desktop.bin"
 
 cat >"$BIN_DIR/soundify-desktop" <<'WRAPPER'
 #!/usr/bin/env bash

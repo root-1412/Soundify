@@ -52,7 +52,10 @@ Planned GitHub Actions jobs:
 1. **core** — `cargo fmt --check`, `clippy`, `cargo test --workspace` on Ubuntu
    and Windows (already in `.github/workflows/ci.yml`).
 2. **desktop-linux** — install WebKitGTK/Soup/GTK dev packages, `npm ci`,
-   `npm run tauri build`, upload the AppImage/deb.
+   `npm run tauri build`, include the CrispASR `libcrispasr`/`libggml` shared
+   libraries beside the packaged binary, upload the AppImage/deb. The local
+   `scripts/install-linux.sh` path already ships them and is the supported
+   Linux install for now.
 3. **desktop-windows** — `npm ci`, `npm run tauri build`, upload the installer.
 4. **android** — Android SDK/NDK, `npm run tauri android build`, upload the APK.
 5. **publish** — on a `v*` tag, create the GitHub Release, attach artifacts,

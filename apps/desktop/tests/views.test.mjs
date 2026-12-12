@@ -201,9 +201,31 @@ test("Transcribe lists the installed transcription models only", () => {
   const root = new FakeNode("main");
   const state = transcribeState();
   state.installed = [
-    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media", files: [] },
-    { id: "cohere-nano", name: "Cohere Transcribe 2 Nano", version: "1.0.0", task: "transcription", files: [] },
-    { id: "cohere-q5", name: "Cohere Transcribe 2", version: "1.0.0", task: "transcription", files: [] },
+    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media", engine: "onnx", files: [] },
+    {
+      id: "cohere-nano",
+      name: "Cohere Transcribe 2 Nano",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "cohere",
+      files: [],
+    },
+    {
+      id: "cohere-q5",
+      name: "Cohere Transcribe 2",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "cohere",
+      files: [],
+    },
+    {
+      id: "whisper-old",
+      name: "Whisper Tiny (English)",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "whisper",
+      files: [],
+    },
   ];
   transcribe.render(root, state);
   const select = findByClass(root, "transcribe-select");
@@ -255,11 +277,30 @@ test("Transcribe reports no speech and disables the exports for an empty transcr
   for (const button of buttons) assert.equal(button.disabled, true);
 });
 
-test("Transcribe only offers the installed transcription models", () => {
+test("Transcribe only offers models the Cohere runtime can load", () => {
   const installed = [
-    { id: "cohere-nano", name: "Cohere Transcribe 2 Nano", version: "1.0.0", task: "transcription" },
-    { id: "cohere-q5", name: "Cohere Transcribe 2", version: "1.0.0", task: "transcription" },
-    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media" },
+    {
+      id: "cohere-nano",
+      name: "Cohere Transcribe 2 Nano",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "cohere",
+    },
+    {
+      id: "cohere-q5",
+      name: "Cohere Transcribe 2",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "cohere",
+    },
+    {
+      id: "whisper-old",
+      name: "Whisper Tiny (English)",
+      version: "1.0.0",
+      task: "transcription",
+      engine: "whisper",
+    },
+    { id: "clean-one", name: "Clean One", version: "1.0", task: "clean-media", engine: "onnx" },
   ];
   const models = transcribe.transcriptionModels({ installed });
   assert.deepEqual(
