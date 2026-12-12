@@ -40,6 +40,24 @@ impl Audio {
         }
     }
 
+    /// Average all channels sample-by-sample into a single track, keeping the sample rate.
+    pub fn mono(&self) -> Result<Audio> {
+        if self.channels.is_empty() {
+            bail!("audio has no channels");
+        }
+        let channels = self.channels.len() as f32;
+        let frames = self.frames();
+        let mut mixed = Vec::with_capacity(frames);
+        for frame in 0..frames {
+            let sum: f32 = self.channels.iter().map(|channel| channel[frame]).sum();
+            mixed.push(sum / channels);
+        }
+        Ok(Audio {
+            sample_rate: self.sample_rate,
+            channels: vec![mixed],
+        })
+    }
+
     pub fn from_channels(sample_rate: u32, channels: Vec<Vec<f32>>) -> Result<Self> {
         if channels.is_empty() {
             bail!("audio needs at least one channel");
@@ -194,5 +212,27 @@ mod tests {
         let stereo = audio.stereo().unwrap();
         assert_eq!(stereo.channel_count(), 2);
         assert_eq!(stereo.channels[0], stereo.channels[1]);
+    }
+
+    #[test]
+    fn mono_averages_stereo_channels() {
+        let audio = Audio::from_channels(16_000, vec![vec![1.0, 0.5], vec![0.0, 0.5]]).unwrap();
+        let mono = audio.mono().unwrap();
+        assert_eq!(mono.channel_count(), 1);
+        assert_eq!(mono.channels[0], vec![0.5, 0.5]);
+    }
+
+    #[test]
+    fn mono_keeps_sample_rate_and_rejects_empty_audio() {
+        let audio = Audio::from_channels(16_000, vec![vec![0.25, -0.25]]).unwrap();
+        let mono = audio.mono().unwrap();
+        assert_eq!(mono.sample_rate, 16_000);
+        assert_eq!(mono.channels[0], vec![0.25, -0.25]);
+
+        let empty = Audio {
+            sample_rate: 16_000,
+            channels: Vec::new(),
+        };
+        assert!(empty.mono().is_err());
     }
 }
