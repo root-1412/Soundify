@@ -18,12 +18,6 @@ const DENSITIES = [
   { value: "comfortable", label: "Comfortable" },
 ];
 
-const RADII = [
-  { value: "square", label: "Square" },
-  { value: "soft", label: "Soft" },
-  { value: "round", label: "Round" },
-];
-
 const MOTIONS = [
   { value: "full", label: "Full" },
   { value: "reduced", label: "Reduced" },
@@ -76,7 +70,6 @@ function build() {
   });
 
   const density = h("select", { class: "studio-select" }, ...optionList(DENSITIES));
-  const radius = h("select", { class: "studio-select" }, ...optionList(RADII));
   const motion = h("select", { class: "studio-select" }, ...optionList(MOTIONS));
   const fontScale = h("select", { class: "studio-select" }, ...optionList(FONT_SCALES));
 
@@ -112,7 +105,6 @@ function build() {
         "div",
         { class: "setting-grid" },
         field("Density", density),
-        field("Corners", radius),
         field("Motion", motion),
         field("Text size", fontScale),
       ),
@@ -201,7 +193,6 @@ function build() {
   accentRow.append(customAccent);
 
   density.addEventListener("change", () => setPreference("density", STORAGE.density, density.value));
-  radius.addEventListener("change", () => setPreference("radius", STORAGE.radius, radius.value));
   motion.addEventListener("change", () => setPreference("motion", STORAGE.motion, motion.value));
   fontScale.addEventListener("change", () =>
     setPreference("fontScale", STORAGE.fontScale, fontScale.value),
@@ -220,7 +211,6 @@ function build() {
     accentRow,
     customAccent,
     density,
-    radius,
     motion,
     fontScale,
     threads,
@@ -250,7 +240,6 @@ function refreshAppearanceControls() {
   });
   refs.customAccent.value = isHexColor(activeState.accent) ? activeState.accent : "#6ee7b7";
   refs.density.value = activeState.density;
-  refs.radius.value = activeState.radius;
   refs.motion.value = activeState.motion;
   refs.fontScale.value = activeState.fontScale;
 }
