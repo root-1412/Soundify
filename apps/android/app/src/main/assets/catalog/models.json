@@ -180,7 +180,7 @@
       "version": "1.0.0",
       "task": "transcription",
       "engine": "cohere",
-      "description": "Most accurate Arabic speech-to-text. Heavier and slower, best on a 16 GB machine.",
+      "description": "Most accurate Arabic speech-to-text. Heavier and slower, recommended on 8-16 GB machines.",
       "homepage": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF",
       "download_page": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF",
       "license": "Apache-2.0",
