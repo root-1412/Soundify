@@ -686,6 +686,20 @@ h3 {
   font-size: 12px;
 }
 
+.models-machine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.models-machine .machine-line {
+  margin: 0;
+  padding: 0;
+  border-bottom: 0;
+  white-space: nowrap;
+}
+
 .notice {
   margin: 0 0 18px;
   padding: 10px 12px;

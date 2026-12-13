@@ -33,13 +33,15 @@ struct DashboardPayload {
 
 #[derive(Default)]
 struct AppState {
-    hardware: OnceLock<HardwareProfile>,
     catalog: OnceLock<Result<ModelCatalog, String>>,
 }
 
 impl AppState {
+    /// Probe on every call. The frontend throttles dashboard refreshes, and a
+    /// cached profile would keep free disk and available RAM stale for the
+    /// lifetime of the window.
     fn hardware(&self) -> HardwareProfile {
-        self.hardware.get_or_init(HardwareProfile::detect).clone()
+        HardwareProfile::detect()
     }
 
     fn catalog(&self) -> Result<ModelCatalog, String> {
@@ -78,6 +80,12 @@ struct UpdateCheck {
     update_available: bool,
     notes: String,
     asset: Option<soundify_core::UpdateAsset>,
+}
+
+#[derive(Serialize)]
+struct PreflightReport {
+    ok: bool,
+    issues: Vec<soundify_core::preflight::PreflightIssue>,
 }
 
 #[derive(Serialize)]
@@ -145,6 +153,105 @@ async fn get_dashboard(state: State<'_, Arc<AppState>>) -> Result<DashboardPaylo
 #[tauri::command]
 fn probe_hardware(state: State<'_, Arc<AppState>>) -> HardwareProfile {
     state.hardware()
+}
+
+fn command_available(name: &str) -> bool {
+    std::process::Command::new(name)
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn probe_duration(input: &str) -> Option<f64> {
+    let ffprobe = std::env::var("SOUNDIFY_FFPROBE").unwrap_or_else(|_| "ffprobe".to_string());
+    let output = std::process::Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(input)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|duration| *duration > 0.0)
+}
+
+/// Fail in a second instead of ten minutes into a separation.
+#[tauri::command]
+async fn preflight_separation(
+    state: State<'_, Arc<AppState>>,
+    model_id: String,
+    model_path: String,
+    input_path: String,
+) -> Result<PreflightReport, String> {
+    use soundify_core::preflight::{self, PreflightInput, PreflightIssue, Severity};
+
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = state.catalog()?;
+        let entry = catalog
+            .find(&model_id)
+            .ok_or_else(|| format!("unknown model `{model_id}`"))?;
+        let mut issues = Vec::new();
+
+        let input_exists = Path::new(&input_path).is_file();
+        if !input_exists {
+            issues.push(PreflightIssue {
+                severity: Severity::Error,
+                message: "The selected input file no longer exists.".to_string(),
+            });
+        }
+        if !Path::new(&model_path).is_file() {
+            issues.push(PreflightIssue {
+                severity: Severity::Error,
+                message:
+                    "The selected model file is missing. Import it again from the Models page."
+                        .to_string(),
+            });
+        }
+
+        let ffmpeg = std::env::var("SOUNDIFY_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string());
+        if !command_available(&ffmpeg) {
+            issues.push(PreflightIssue {
+                severity: Severity::Error,
+                message: "FFmpeg was not found. Install it or set SOUNDIFY_FFMPEG.".to_string(),
+            });
+        }
+
+        let duration = probe_duration(&input_path);
+        if duration.is_none() && input_exists {
+            issues.push(preflight::unknown_duration_warning());
+        }
+
+        let hardware = state.hardware();
+        let workspace = preflight::separation_workspace_mb(duration.unwrap_or(0.0));
+        issues.extend(preflight::check(PreflightInput {
+            required_disk_mb: workspace.max(entry.requirements.min_free_disk_mb),
+            free_disk_mb: hardware.free_disk_mb,
+            required_ram_mb: entry.requirements.min_ram_mb,
+            available_ram_mb: hardware.available_ram_mb,
+        }));
+
+        Ok(PreflightReport {
+            ok: !preflight::has_errors(&issues),
+            issues,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -816,6 +923,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_dashboard,
             probe_hardware,
+            preflight_separation,
             get_catalog,
             recommend_models,
             list_installed_models,

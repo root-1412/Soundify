@@ -16,6 +16,7 @@
 pub mod catalog;
 pub mod hardware;
 pub mod modelstore;
+pub mod preflight;
 pub mod recommend;
 pub mod settings;
 pub mod update;

@@ -1,0 +1,155 @@
+//! Cheap checks that run before a long separation or transcription job.
+//!
+//! The goal is to fail in a second with an actionable message instead of
+//! failing ten minutes into a job: missing input, missing FFmpeg, not enough
+//! RAM, or not enough disk for the decoded audio and stems.
+
+use serde::Serialize;
+
+/// How bad an issue is. Errors block the job; warnings do not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// One problem found by the preflight checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreflightIssue {
+    pub severity: Severity,
+    pub message: String,
+}
+
+impl PreflightIssue {
+    fn error(message: impl Into<String>) -> Self {
+        Self {
+            severity: Severity::Error,
+            message: message.into(),
+        }
+    }
+
+    fn warning(message: impl Into<String>) -> Self {
+        Self {
+            severity: Severity::Warning,
+            message: message.into(),
+        }
+    }
+}
+
+/// Raw numbers used by the pure resource check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreflightInput {
+    pub required_disk_mb: u64,
+    pub free_disk_mb: u64,
+    pub required_ram_mb: u64,
+    pub available_ram_mb: u64,
+}
+
+/// Disk needed for the decoded input plus the four output stems.
+///
+/// Separation decodes the source to 48 kHz stereo f32, then writes one
+/// temporary WAV and four stem WAVs: roughly five copies of 384 KB/s, plus
+/// half a gigabyte of headroom for the model's scratch files.
+pub fn separation_workspace_mb(duration_secs: f64) -> u64 {
+    const MB_PER_SECOND: f64 = 1.92;
+    const HEADROOM_MB: u64 = 512;
+    if !duration_secs.is_finite() || duration_secs <= 0.0 {
+        return HEADROOM_MB;
+    }
+    (duration_secs * MB_PER_SECOND).ceil() as u64 + HEADROOM_MB
+}
+
+/// Check the resources a job needs against what the machine has.
+pub fn check(input: PreflightInput) -> Vec<PreflightIssue> {
+    let mut issues = Vec::new();
+
+    if input.free_disk_mb < input.required_disk_mb {
+        issues.push(PreflightIssue::error(format!(
+            "Not enough free disk space: the job needs about {} MB and only {} MB is free.",
+            input.required_disk_mb, input.free_disk_mb
+        )));
+    }
+
+    if input.available_ram_mb < input.required_ram_mb {
+        issues.push(PreflightIssue::error(format!(
+            "This model needs at least {} MB of RAM and only {} MB is available right now.",
+            input.required_ram_mb, input.available_ram_mb
+        )));
+    }
+
+    issues
+}
+
+/// True when at least one issue blocks the job.
+pub fn has_errors(issues: &[PreflightIssue]) -> bool {
+    issues.iter().any(|issue| issue.severity == Severity::Error)
+}
+
+/// A warning for jobs whose duration could not be measured.
+pub fn unknown_duration_warning() -> PreflightIssue {
+    PreflightIssue::warning(
+        "Could not measure the input duration, so disk space could not be checked.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(disk: u64, free: u64, ram: u64, available: u64) -> PreflightInput {
+        PreflightInput {
+            required_disk_mb: disk,
+            free_disk_mb: free,
+            required_ram_mb: ram,
+            available_ram_mb: available,
+        }
+    }
+
+    #[test]
+    fn plenty_of_resources_has_no_issues() {
+        let issues = check(input(2_000, 50_000, 4_096, 8_000));
+        assert!(issues.is_empty());
+    }
+
+    #[test]
+    fn insufficient_disk_space_is_an_error() {
+        let issues = check(input(2_000, 500, 4_096, 8_000));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].severity, Severity::Error);
+        assert!(issues[0].message.to_lowercase().contains("disk"));
+        assert!(issues[0].message.contains("2000"));
+        assert!(issues[0].message.contains("500"));
+        assert!(has_errors(&issues));
+    }
+
+    #[test]
+    fn insufficient_ram_is_an_error() {
+        let issues = check(input(2_000, 50_000, 8_192, 4_000));
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0].message.to_lowercase().contains("ram"));
+        assert!(has_errors(&issues));
+    }
+
+    #[test]
+    fn exact_disk_requirement_passes() {
+        let issues = check(input(2_000, 2_000, 4_096, 8_000));
+        assert!(issues.is_empty());
+    }
+
+    #[test]
+    fn both_short_reports_two_errors() {
+        let issues = check(input(2_000, 500, 8_192, 4_000));
+        assert_eq!(issues.len(), 2);
+        assert!(issues.iter().all(|issue| issue.severity == Severity::Error));
+        assert!(has_errors(&issues));
+    }
+
+    #[test]
+    fn workspace_scales_with_duration() {
+        assert_eq!(separation_workspace_mb(600.0), 1_664);
+        assert_eq!(separation_workspace_mb(0.0), 512);
+        assert_eq!(separation_workspace_mb(-5.0), 512);
+        assert_eq!(separation_workspace_mb(f64::NAN), 512);
+    }
+}

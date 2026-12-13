@@ -61,6 +61,10 @@ function machineLine(hardware) {
   )} free`;
 }
 
+function refreshDashboard() {
+  window.dispatchEvent(new Event("soundify:refresh-dashboard"));
+}
+
 function renderTaskGroup({ task, recommendations }) {
   const meta = TASK_META[task] ?? { title: task, subtitle: "" };
   const best = findBest(recommendations);
@@ -258,7 +262,12 @@ export function renderModels(container, appState) {
           "Soundify runs models on this device. Choose the best fit, download it, then add the file.",
         ),
       ),
-      h("p", { class: "machine-line" }, machineLine(hardware)),
+      h(
+        "div",
+        { class: "models-machine" },
+        h("p", { class: "machine-line" }, machineLine(hardware)),
+        button("Refresh", "ghost small", refreshDashboard),
+      ),
     ),
   );
 
@@ -286,7 +295,11 @@ export function renderModels(container, appState) {
       h(
         "p",
         { class: "muted empty-state" },
-        appState.loading ? "Loading model recommendations…" : "No model recommendations yet.",
+        appState.dashboardLoading
+          ? "Reading this machine…"
+          : appState.loading
+            ? "Loading model recommendations…"
+            : "No model recommendations yet.",
       ),
     );
   } else {

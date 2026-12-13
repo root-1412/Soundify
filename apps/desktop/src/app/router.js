@@ -92,6 +92,9 @@ export function setTab(tab, { updateUrl = true, remember = true } = {}) {
     }
   }
   void renderCurrentView();
+  if (next === "models" || next === "settings") {
+    document.dispatchEvent(new CustomEvent("soundify:dashboard-needed"));
+  }
 }
 
 export function goBack() {

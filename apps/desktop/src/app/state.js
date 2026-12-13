@@ -87,6 +87,8 @@ export const state = {
   motion: MOTIONS.includes(initialMotion) ? initialMotion : readSetting(STORAGE.motion, "full"),
   fontScale: FONT_SCALES.includes(initialFontScale) ? initialFontScale : readSetting(STORAGE.fontScale, "100"),
   loading: true,
+  dashboardLoadedAt: 0,
+  dashboardLoading: false,
   error: null,
 };
 

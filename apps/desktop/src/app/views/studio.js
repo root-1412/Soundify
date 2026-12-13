@@ -359,6 +359,27 @@ export async function runStudioSeparation() {
     return;
   }
 
+  let report;
+  try {
+    report = await invoke("preflight_separation", {
+      modelId: model.id,
+      modelPath,
+      inputPath: studio.inputPath,
+    });
+  } catch (error) {
+    toast(String(error), "error");
+    return;
+  }
+
+  const issues = report?.issues ?? [];
+  const blocking = issues.filter((issue) => issue.severity === "error");
+  if (blocking.length) {
+    toast(blocking.map((issue) => issue.message).join(" "), "error");
+    return;
+  }
+  const [warning] = issues.filter((issue) => issue.severity === "warning");
+  if (warning) toast(warning.message, "info");
+
   studio.running = true;
   studio.progress = 0;
   studio.stage = "Starting…";

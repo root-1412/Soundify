@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { toast } from "./app/dom.js";
+import { isDashboardFresh } from "./app/dashboard.js";
 import { preloadViews, renderCurrentView, setupRouter } from "./app/router.js";
 import { renderShell, checkForUpdates } from "./app/shell.js";
 import { applyAppearance, state } from "./app/state.js";
@@ -21,16 +22,56 @@ function exposeDebug() {
   }
 }
 
-async function loadDashboard() {
-  const dashboard = await invoke("get_dashboard");
-  Object.assign(state, dashboard, { loading: false, error: null });
+let dashboardRequest = null;
+
+// Cheap calls that every view can rely on. Home renders without waiting.
+async function loadBase() {
+  try {
+    state.installed = await invoke("list_installed_models");
+  } catch {
+    state.installed = [];
+  }
   try {
     state.settings = await invoke("get_settings");
   } catch {
     state.settings = null;
   }
-  performance.mark("dashboard");
+  state.loading = false;
+  performance.mark("base");
   await renderCurrentView();
+}
+
+// Fetch the hardware/catalog/recommendation dashboard once per TTL. The
+// Models and Settings views call this when they are opened.
+async function ensureDashboard({ force = false } = {}) {
+  if (!window.__TAURI_INTERNALS__) return;
+  if (!force && isDashboardFresh(state.dashboardLoadedAt)) return;
+  if (dashboardRequest) return dashboardRequest;
+
+  state.dashboardLoading = true;
+
+  dashboardRequest = (async () => {
+    try {
+      const dashboard = await invoke("get_dashboard");
+      Object.assign(state, dashboard);
+      state.dashboardLoadedAt = Date.now();
+      state.error = null;
+      performance.mark("dashboard");
+    } catch (error) {
+      state.error = String(error);
+      toast(String(error), "error");
+    } finally {
+      state.dashboardLoading = false;
+      state.loading = false;
+    }
+    await renderCurrentView();
+  })();
+
+  try {
+    await dashboardRequest;
+  } finally {
+    dashboardRequest = null;
+  }
 }
 
 async function boot() {
@@ -54,13 +95,18 @@ async function boot() {
     return;
   }
 
+  if (state.tab === "models") state.dashboardLoading = true;
   try {
-    await loadDashboard();
+    await loadBase();
   } catch (error) {
     state.loading = false;
     state.error = String(error);
     toast(String(error), "error");
     await renderCurrentView();
+  }
+
+  if (state.tab === "models" || state.tab === "settings") {
+    void ensureDashboard();
   }
 
   setTimeout(() => checkForUpdates(), 5000);
@@ -68,19 +114,18 @@ async function boot() {
 }
 
 window.addEventListener("soundify:retry-dashboard", async () => {
-  state.loading = true;
   state.error = null;
-  await renderCurrentView();
-  try {
-    await loadDashboard();
-    toast("Dashboard refreshed.");
-  } catch (error) {
-    state.loading = false;
-    state.error = String(error);
-    toast(String(error), "error");
-    await renderCurrentView();
-  }
+  await ensureDashboard({ force: true });
+  if (!state.error) toast("Dashboard refreshed.");
   exposeDebug();
+});
+
+window.addEventListener("soundify:dashboard-needed", () => {
+  void ensureDashboard();
+});
+
+window.addEventListener("soundify:refresh-dashboard", () => {
+  void ensureDashboard({ force: true });
 });
 
 setupRouter();
