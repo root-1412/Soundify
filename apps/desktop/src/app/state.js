@@ -37,7 +37,7 @@ function accentInk(hex) {
 }
 
 const DENSITIES = ["compact", "comfortable"];
-const RADII = ["square", "soft", "round"];
+const RADII = ["soft", "round"];
 const MOTIONS = ["full", "reduced"];
 const FONT_SCALES = ["90", "100", "110"];
 
