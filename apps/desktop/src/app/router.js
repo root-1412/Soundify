@@ -10,6 +10,7 @@ const VIEWS = {
   mixer: () => import("./views/mixer.js"),
   editor: () => import("./views/editor.js"),
   settings: () => import("./views/settings.js"),
+  transcribe: () => import("./views/transcribe.js"),
 };
 
 const viewCache = new Map();

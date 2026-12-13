@@ -51,9 +51,9 @@ npm install
 npm run tauri dev
 ```
 
-The first build compiles Tauri and takes a few minutes. The window shows the
-device, the recommended model per task, **Open install page**, **Add model
-file/folder**, and the installed-model list.
+The first build compiles Tauri and takes a few minutes. It also copies the
+CrispASR transcription runtime next to the dev binary, so speech-to-text works
+from `npm run tauri dev` as well as from the installed app.
 
 ### Install on Linux (launcher + icon)
 
@@ -65,10 +65,17 @@ cd apps/desktop
 ./scripts/install-linux.sh
 ```
 
-This puts the binary in `~/.local/bin/soundify-desktop`, installs the icons
-under `~/.local/share/icons/hicolor`, and adds
-`~/.local/share/applications/com.soundify.desktop`. Soundify then appears in
-the app launcher with its icon; re-run the script after rebuilding.
+The launcher is `~/.local/bin/soundify-desktop`; it starts the app binary at
+`~/.local/lib/Soundify/soundify-desktop.bin` with the CrispASR C++/GGML
+libraries beside it. The same directory holds the GStreamer asset plugin used
+for audio preview. The script installs the icons under
+`~/.local/share/icons/hicolor` and adds
+`~/.local/share/applications/com.soundify.desktop`, so Soundify appears in the
+app launcher with its icon. Re-run the script after rebuilding.
+
+`npm run tauri -- build` alone builds the release binary and its runtime
+libraries, but the AppImage/deb bundlers do not yet include the CrispASR
+libraries; use the install script for the local Linux app.
 
 ## Run the Android app
 

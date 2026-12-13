@@ -323,4 +323,36 @@ mod tests {
             .expect("BS-RoFormer is in the catalog");
         assert_eq!(model.verdict, Verdict::NotRecommended);
     }
+
+    #[test]
+    fn recommends_cohere_nano_for_transcription_on_8gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let best = Recommender::best(&catalog, &device(8192, 6000), Task::Transcription)
+            .expect("a transcription model should fit");
+        assert_eq!(best.model.id, "cohere-transcribe-2-nano-q8");
+    }
+
+    #[test]
+    fn offers_cohere_2b_as_optional_on_8gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let results = Recommender::evaluate(&catalog, &device(8192, 6000), Task::Transcription);
+        let larger = results
+            .iter()
+            .find(|recommendation| recommendation.model.id == "cohere-transcribe-2-q5")
+            .expect("Cohere Transcribe 2 is in the catalog");
+        assert!(larger.is_usable());
+        assert_ne!(larger.verdict, Verdict::Recommended);
+    }
+
+    #[test]
+    fn rejects_cohere_2b_on_3gb() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let results = Recommender::evaluate(&catalog, &device(3072, 1500), Task::Transcription);
+        let larger = results
+            .iter()
+            .find(|recommendation| recommendation.model.id == "cohere-transcribe-2-q5")
+            .expect("Cohere Transcribe 2 is in the catalog");
+        assert_eq!(larger.verdict, Verdict::NotRecommended);
+        assert!(!larger.reasons.is_empty());
+    }
 }

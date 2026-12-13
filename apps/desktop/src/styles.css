@@ -1064,6 +1064,189 @@ h3 {
   gap: 4px;
 }
 
+/* Transcribe */
+
+.transcribe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.transcribe-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transcribe-field > span,
+.transcribe-field > label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.transcribe-value-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.transcribe-value {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcribe-select {
+  width: 100%;
+  min-height: var(--row-height);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.transcribe-note {
+  margin: 0;
+}
+
+.transcribe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  grid-column: 1 / -1;
+  margin-top: 16px;
+}
+
+.transcribe-progress {
+  min-width: 0;
+  flex: 1;
+}
+
+.transcribe-status {
+  margin: 0;
+  font-size: 12px;
+}
+
+.transcribe-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.transcribe-fill {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--transition);
+}
+
+/*
+ * The backend reports stage markers instead of a percentage, so the bar
+ * slides while a run is in flight rather than freezing at a fixed width.
+ */
+.transcribe-track.indeterminate .transcribe-fill {
+  width: 34%;
+  animation: transcribe-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes transcribe-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(295%);
+  }
+}
+
+[data-motion="reduced"] .transcribe-track.indeterminate .transcribe-fill {
+  width: 40%;
+  animation: none;
+}
+
+.transcribe-result {
+  grid-column: 1 / -1;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.transcript-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.transcript-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.transcript-language {
+  font-size: 15px;
+}
+
+.transcript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transcript-empty {
+  margin: 16px 0 0;
+}
+
+.segment-list {
+  display: grid;
+  gap: 2px;
+  margin-top: 14px;
+}
+
+.segment-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 84px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.segment-time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.segment-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 /* Projects */
 
 .project-list {
@@ -1582,6 +1765,7 @@ h3 {
   }
 
   .studio-grid,
+  .transcribe-grid,
   .setting-grid,
   .about-grid {
     grid-template-columns: 1fr;
@@ -1610,5 +1794,11 @@ h3 {
     scroll-behavior: auto !important;
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+  }
+
+  /* A still bar is better than a fast one when motion is reduced. */
+  .transcribe-track.indeterminate .transcribe-fill {
+    width: 40%;
+    animation: none;
   }
 }

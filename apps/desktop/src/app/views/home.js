@@ -63,6 +63,7 @@ export function render(container, appState = {}) {
         action("Start a project", "Mix stems on one clock", "mixer"),
         action("Edit audio", "Trim, fade, and export", "editor"),
         action("Clean audio", "Separate dialogue and music", "studio"),
+        action("Transcribe", "Speech to text", "transcribe"),
       ),
     ),
   );

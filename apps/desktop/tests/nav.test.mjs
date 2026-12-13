@@ -9,6 +9,7 @@ test("header tabs are Home, Projects, Models, Studio only", () => {
   assert.equal(TABS.includes("mixer"), false);
   assert.equal(TABS.includes("editor"), false);
   assert.equal(TABS.includes("settings"), false);
+  assert.equal(TABS.includes("transcribe"), false);
 });
 
 test("parseTab accepts known tabs", () => {
@@ -17,6 +18,7 @@ test("parseTab accepts known tabs", () => {
   assert.equal(parseTab("projects"), "projects");
   assert.equal(parseTab("mixer"), "mixer");
   assert.equal(parseTab("editor"), "editor");
+  assert.equal(parseTab("transcribe"), "transcribe");
 });
 
 test("parseTab maps legacy installed to models", () => {
@@ -44,6 +46,7 @@ test("isKnownTab rejects legacy and unknown values", () => {
   assert.equal(isKnownTab("projects"), true);
   assert.equal(isKnownTab("mixer"), true);
   assert.equal(isKnownTab("editor"), true);
+  assert.equal(isKnownTab("transcribe"), true);
   assert.equal(isKnownTab("installed"), false);
   assert.equal(isKnownTab("bogus"), false);
 });

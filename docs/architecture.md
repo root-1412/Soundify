@@ -17,7 +17,7 @@
 | Core logic | **Rust** (`crates/soundify-core`) |
 | Desktop UI | **Tauri v2** + system webview + plain HTML/CSS/JS (Vite) |
 | Android UI | Tauri v2 mobile, with small Kotlin plugins for Android-only APIs |
-| Model runtime | **ONNX Runtime** (`ort`) first; whisper.cpp for Whisper; libDF for DeepFilterNet; audio.cpp for GGUF |
+| Model runtime | **ONNX Runtime** (`ort`) first; CrispASR for Cohere transcription; libDF for DeepFilterNet; audio.cpp for GGUF |
 | Media decode/encode | Rust decoders (`symphonia`) for audio; **FFmpeg as an external executable** for video muxing/encoding |
 | Updates | Signed `latest.json` on GitHub Releases + Ed25519/SHA-256 verification |
 | Persistence | JSON + app-owned directories (same spirit as the old app) |
@@ -94,13 +94,34 @@ silently hidden.
 | Clean Media | ONNX | `ort` (ONNX Runtime) |
 | Music 4-stem | ONNX | `ort` |
 | Denoise | Native | DeepFilterNet `libDF` (Rust) |
-| Transcription | Whisper | `whisper-rs` |
+| Transcription | Cohere (GGUF) | CrispASR (`cohere_v2` backend) |
 | Text-prompt isolation | GGUF | audio.cpp (sidecar process) |
 
-**Inference runs in a worker process.** The old build crashed when ONNX Runtime
-shared a process with the UI on Linux; the worker also makes Cancel clean (kill
-the worker and delete partial files). The UI process stays responsive and its
-memory limit does not constrain the model.
+### Transcription path
+
+```
+input file (any format)
+        │
+        ▼
+FFmpeg (external executable)
+        │  -ac 1 -ar 16000  →  16 kHz mono PCM
+        ▼
+CrispASR `cohere_v2` session  (Cohere Transcribe 2 GGUF)
+        │
+        ▼
+timestamped segments → transcript text → SRT / VTT subtitles
+```
+
+FFmpeg decodes and resamples to **16 kHz mono**, the format the Cohere
+backend expects; the desktop shell runs the session on a blocking worker so
+the window stays responsive, and the segments are split into readable
+subtitle cues on the way out.
+
+**Inference runs off the UI thread.** Today the desktop shell dispatches model
+work to blocking workers so the window stays responsive. A separate process is
+still planned for the ONNX worker: the old build crashed when ONNX Runtime
+shared a process with the UI on Linux, and a worker makes Cancel clean (kill
+the worker and delete partial files).
 
 **FFmpeg is never linked.** It ships/uses as a separate executable so the app
 remains MIT while FFmpeg keeps its own license.
@@ -149,7 +170,8 @@ device-owner provisioning.
    manifest; CLI; tests. *(done)*
 2. **Desktop shell** — Tauri window, device panel, task cards, install flow,
    installed list. *(in progress)*
-3. **Engines** — ONNX worker for Bandit/BS-RoFormer; DeepFilterNet; Whisper.
+3. **Engines** — ONNX worker for Bandit/BS-RoFormer; DeepFilterNet; CrispASR
+   (Cohere Transcribe 2).
 4. **Updates + CI** — GitHub Actions builds, signed manifest, in-app updater.
 5. **Android** — Tauri mobile shell, SAF import, foreground service, APK update.
 6. **Packaging** — Windows installer, Linux AppImage/Flatpak, APK.

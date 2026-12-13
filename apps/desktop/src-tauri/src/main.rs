@@ -277,7 +277,16 @@ fn music_separation_dir(root: Option<PathBuf>) -> PathBuf {
     base.join(format!("run-{stamp}"))
 }
 
-fn decode_to_wav(input: &str, output: &Path, sample_rate: u32) -> Result<(), String> {
+/// Decode a media file into a float PCM WAV.
+///
+/// `channels` is the channel count ffmpeg mixes down to, so callers that only
+/// need one track can ask for mono instead of paying for a stereo buffer.
+fn decode_to_wav(
+    input: &str,
+    output: &Path,
+    sample_rate: u32,
+    channels: u32,
+) -> Result<(), String> {
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -291,7 +300,7 @@ fn decode_to_wav(input: &str, output: &Path, sample_rate: u32) -> Result<(), Str
         .arg(input)
         .arg("-vn")
         .arg("-ac")
-        .arg("2")
+        .arg(channels.to_string())
         .arg("-ar")
         .arg(sample_rate.to_string())
         .arg("-c:a")
@@ -403,7 +412,7 @@ async fn run_music_separation(
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
 
         let temporary = cache_audio_path();
-        decode_to_wav(&input_path, &temporary, 44_100)?;
+        decode_to_wav(&input_path, &temporary, 44_100, 2)?;
         let input = match soundify_engine::read_wav(&temporary) {
             Ok(input) => input,
             Err(error) => {
@@ -655,6 +664,126 @@ async fn render_editor(
     .map_err(|error| error.to_string())?
 }
 
+/// Progress stages reported with the `transcription-progress` event.
+const STAGE_LOADING_MODEL: &str = "Loading model";
+const STAGE_TRANSCRIBING: &str = "Transcribing";
+const STAGE_DONE: &str = "Done";
+const STAGE_FAILED: &str = "Failed";
+
+/// Sample rate the transcription backend expects.
+const TRANSCRIBE_SAMPLE_RATE: u32 = 16_000;
+
+/// Channel count the transcription backend expects: one track only.
+const TRANSCRIBE_CHANNELS: u32 = 1;
+
+/// Emit one `transcription-progress` event for the transcribe view.
+fn emit_transcription_progress(app: &tauri::AppHandle, fraction: f32, stage: &str) {
+    let _ = app.emit(
+        "transcription-progress",
+        serde_json::json!({ "fraction": fraction, "stage": stage }),
+    );
+}
+
+/// Transcribe a media file locally and return the timestamped transcript.
+///
+/// The heavy work runs on a blocking worker so the UI keeps painting: the
+/// file is decoded to 16 kHz, mixed down to mono, and handed to the local
+/// Cohere model. Progress is reported with the `transcription-progress` event.
+#[tauri::command]
+async fn transcribe_audio(
+    app: tauri::AppHandle,
+    model_path: String,
+    input_path: String,
+    language: Option<String>,
+) -> Result<soundify_asr::Transcript, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = SoundifySettings::load();
+        let threads = settings.effective_threads();
+
+        // The backend wants 16 kHz mono PCM, so decode the source once into
+        // the cache, as a single track, and mix the channels down before the
+        // model sees it.
+        let temporary = cache_audio_path();
+        if let Err(error) = decode_to_wav(
+            &input_path,
+            &temporary,
+            TRANSCRIBE_SAMPLE_RATE,
+            TRANSCRIBE_CHANNELS,
+        ) {
+            let _ = std::fs::remove_file(&temporary);
+            emit_transcription_progress(&app, 0.0, STAGE_FAILED);
+            return Err(error);
+        }
+        let decoded = match soundify_engine::wav::read_wav(&temporary) {
+            Ok(audio) => audio,
+            Err(error) => {
+                let _ = std::fs::remove_file(&temporary);
+                emit_transcription_progress(&app, 0.0, STAGE_FAILED);
+                return Err(error.to_string());
+            }
+        };
+        let _ = std::fs::remove_file(&temporary);
+        let audio = match decoded.mono() {
+            Ok(audio) => audio,
+            Err(error) => {
+                emit_transcription_progress(&app, 0.0, STAGE_FAILED);
+                return Err(error.to_string());
+            }
+        };
+        // Release the decoded buffer before the model is loaded, so the
+        // samples are not held in memory twice during inference.
+        drop(decoded);
+
+        emit_transcription_progress(&app, 0.05, STAGE_LOADING_MODEL);
+        let model = match soundify_asr::TranscribeModel::load(Path::new(&model_path), threads) {
+            Ok(model) => model,
+            Err(error) => {
+                emit_transcription_progress(&app, 0.05, STAGE_FAILED);
+                return Err(error.to_string());
+            }
+        };
+
+        emit_transcription_progress(&app, 0.15, STAGE_TRANSCRIBING);
+        let options = soundify_asr::TranscribeOptions {
+            threads,
+            // A blank language means "let the model decide", like `None`.
+            language: language
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
+        };
+        match model.transcribe(&audio, &options) {
+            Ok(transcript) => {
+                emit_transcription_progress(&app, 1.0, STAGE_DONE);
+                Ok(transcript)
+            }
+            Err(error) => {
+                emit_transcription_progress(&app, 0.15, STAGE_FAILED);
+                Err(error.to_string())
+            }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Write a transcript to disk as UTF-8, creating the folder if needed.
+#[tauri::command]
+fn export_transcript(path: String, contents: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                format!(
+                    "could not create the folder `{}` for `{path}`: {error}",
+                    parent.display()
+                )
+            })?;
+        }
+    }
+    std::fs::write(&target, contents.as_bytes())
+        .map_err(|error| format!("could not write `{path}`: {error}"))
+}
+
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
     open::that(path).map_err(|error| error.to_string())
@@ -702,8 +831,74 @@ fn main() {
             prepare_audio,
             render_mix,
             render_editor,
+            transcribe_audio,
+            export_transcript,
             open_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Soundify");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A unique scratch directory under the system temp folder.
+    fn scratch_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("soundify-{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("could not create the scratch directory");
+        dir
+    }
+
+    #[test]
+    fn export_writes_the_contents_as_utf8() {
+        let dir = scratch_dir("export-utf8");
+        let target = dir.join("transcript.txt");
+        export_transcript(target.display().to_string(), "مرحبا بالعالم".to_string())
+            .expect("the export should succeed");
+
+        let written = std::fs::read_to_string(&target).expect("the file should be readable");
+        assert_eq!(written, "مرحبا بالعالم");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_creates_the_missing_parent_folders() {
+        let dir = scratch_dir("export-folders");
+        let target = dir.join("nested").join("deeper").join("transcript.srt");
+        export_transcript(
+            target.display().to_string(),
+            "1\n00:00:00,000 --> 00:00:02,500\nمرحبا".to_string(),
+        )
+        .expect("the export should succeed");
+
+        assert!(target.exists(), "the transcript file should exist");
+        let written = std::fs::read_to_string(&target).expect("the file should be readable");
+        assert!(written.contains("00:00:00,000 --> 00:00:02,500"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_error_names_the_path() {
+        let dir = scratch_dir("export-error");
+        // A folder in the way of the file makes the write fail.
+        let target = dir.join("transcript.txt");
+        std::fs::create_dir_all(&target).expect("could not create the blocking folder");
+
+        let error = export_transcript(target.display().to_string(), "نص".to_string())
+            .expect_err("writing over a folder should fail");
+        assert!(
+            error.contains(&target.display().to_string()),
+            "the error should name the path: {error}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

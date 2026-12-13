@@ -97,6 +97,8 @@ pub enum Engine {
     Native,
     /// whisper.cpp / whisper-rs.
     Whisper,
+    /// Cohere GGUF through the CrispASR runtime.
+    Cohere,
 }
 
 impl Engine {
@@ -106,6 +108,7 @@ impl Engine {
             Engine::Gguf => "audio.cpp (GGUF)",
             Engine::Native => "Rust native",
             Engine::Whisper => "whisper.cpp",
+            Engine::Cohere => "CrispASR (Cohere GGUF)",
         }
     }
 }
@@ -117,6 +120,7 @@ impl fmt::Display for Engine {
             Engine::Gguf => "gguf",
             Engine::Native => "native",
             Engine::Whisper => "whisper",
+            Engine::Cohere => "cohere",
         })
     }
 }
@@ -278,6 +282,22 @@ mod tests {
         let catalog = ModelCatalog::builtin().expect("bundled catalog should parse");
         assert!(!catalog.models.is_empty());
         assert!(catalog.find("bandit-v2-int8").is_some());
+    }
+
+    #[test]
+    fn catalog_contains_arabic_cohere_models() {
+        let catalog = ModelCatalog::builtin().unwrap();
+        let ids: Vec<_> = catalog
+            .models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect();
+        assert!(ids.contains(&"cohere-transcribe-2-nano-q8"));
+        assert!(ids.contains(&"cohere-transcribe-2-q5"));
+        assert!(!ids.iter().any(|id| id.starts_with("whisper-")));
+        let nano = catalog.find("cohere-transcribe-2-nano-q8").unwrap();
+        assert_eq!(nano.engine, Engine::Cohere);
+        assert_eq!(nano.task, Task::Transcription);
     }
 
     #[test]

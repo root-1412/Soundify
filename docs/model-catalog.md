@@ -50,7 +50,7 @@ model means adding an entry (and, ideally, testing it), not shipping a new app.
 | Field | Meaning |
 |---|---|
 | `task` | `clean-media`, `music-4stem`, `denoise`, `transcription`, `text-prompt-separation` |
-| `engine` | `onnx`, `gguf`, `native`, `whisper` |
+| `engine` | `onnx`, `gguf`, `native`, `cohere` |
 | `download_page` | Page opened by **Open install page** |
 | `files` | Every file required for the model; hashes are mandatory |
 | `requirements.platforms` | Platform keys, or `["any"]` |
@@ -68,11 +68,29 @@ model means adding an entry (and, ideally, testing it), not shipping a new app.
 |---|---|---|---:|---|---:|---:|
 | `bandit-v2-int8` | clean-media | ONNX | 38 MB | CC BY-SA 4.0 | 2.5 GB | 1.5 |
 | `bs-roformer-4stem-onnx` | music-4stem | ONNX | 257 MB | MIT | 4 GB | 8.0 |
+| `cohere-transcribe-2-nano-q8` | transcription | cohere | 481 MB | Apache-2.0 | 2 GB | 0.35 |
+| `cohere-transcribe-2-q5` | transcription | cohere | 1.4 GB | Apache-2.0 | 4 GB | 0.8 |
 | `deepfilternet3` | denoise | native | 7 MB | MIT OR Apache-2.0 | 512 MB | 0.1 |
-| `whisper-tiny-en` | transcription | whisper | 74 MB | MIT | 512 MB | 0.5 |
-| `whisper-base-en` | transcription | whisper | 141 MB | MIT | 1 GB | 1.0 |
 | `sam-audio-small-q8` | text-prompt-separation | GGUF | 2.2 GB | SAM License | 6 GB | 5.2 |
 | `sam-audio-large-q8` | text-prompt-separation | GGUF | 4.7 GB | SAM License | 12 GB | 14.7 |
+
+### Transcription models
+
+Transcription is **Arabic-first**. Both entries are GGUF Cohere Transcribe 2
+models, run by the **CrispASR** runtime (`cohere_v2` backend); the app converts
+the input to 16 kHz mono with FFmpeg before it reaches the model.
+
+| ID | File | Size (bytes) | License | Arabic WER | Min RAM | Recommended RAM |
+|---|---|---:|---|---:|---:|---:|
+| `cohere-transcribe-2-nano-q8` | `cohere-transcribe-2-nano-q8_0.gguf` | 504,498,240 | Apache-2.0 | 22.29 % | 2 GB | 4 GB |
+| `cohere-transcribe-2-q5` | `cohere-transcribe-2-q5_k.gguf` | 1,517,371,360 | Apache-2.0 | 19.96 % | 4 GB | 8 GB |
+
+- **Cohere Transcribe 2 Nano (Q8)** is the default: it fits in 2 GB of RAM and
+  is quick enough for notes, subtitles and search.
+- **Cohere Transcribe 2 (Q5)** is the accurate one. It needs 4 GB to run and 8 GB
+  to run comfortably, so it is recommended on 8–16 GB machines.
+- Both are **Arabic-first** and also handle English and other supported
+  languages; the model detects the language when the app does not force one.
 
 ### 8 GB / low-CPU guidance
 
@@ -83,8 +101,10 @@ model means adding an entry (and, ideally, testing it), not shipping a new app.
   CPU, so long songs take a while. There is no music model for Android in this
   pass.
 - **Denoise:** DeepFilterNet3 (8 MB, real-time).
-- **Transcription:** Whisper Tiny or Base, English only. Arabic transcription
-  arrives with the Cohere 2 runtime in the next model phase.
+- **Transcription:** Cohere Transcribe 2 Nano Q8 (481 MB, 2 GB minimum,
+  4 GB recommended, ~0.35× real time). On an 8–16 GB machine, Cohere
+  Transcribe 2 Q5 (1.4 GB) is the better choice: ~19.96 % WER on Arabic versus
+  ~22.29 % for Nano.
 - **Avoid:** SAM Audio Large (5 GB file / ~7.5 GB peak). SAM Audio Small is
   “advanced” at best on 8 GB.
 
