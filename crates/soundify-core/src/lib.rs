@@ -26,4 +26,4 @@ pub use hardware::{CpuFeatures, HardwareProfile, current_platform_key};
 pub use modelstore::{InstalledModel, ModelStore, ModelStoreError};
 pub use recommend::{Recommendation, Recommender, Verdict};
 pub use settings::SoundifySettings;
-pub use update::{UpdateAsset, UpdateError, UpdateManifest};
+pub use update::{UpdateAsset, UpdateError, UpdateManifest, download_asset};

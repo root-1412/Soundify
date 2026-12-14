@@ -19,7 +19,7 @@
 | Android UI | Tauri v2 mobile, with small Kotlin plugins for Android-only APIs |
 | Model runtime | **ONNX Runtime** (`ort`) first; CrispASR for Cohere transcription; libDF for DeepFilterNet; audio.cpp for GGUF |
 | Media decode/encode | Rust decoders (`symphonia`) for audio; **FFmpeg as an external executable** for video muxing/encoding |
-| Updates | Signed `latest.json` on GitHub Releases + Ed25519/SHA-256 verification |
+| Updates | `latest.json` on GitHub Releases + SHA-256 verification (Ed25519 signing planned) |
 | Persistence | JSON + app-owned directories (same spirit as the old app) |
 
 ### Why Tauri
@@ -144,7 +144,7 @@ Each release publishes one `latest.json`:
 }
 ```
 
-- Static URL: `https://github.com/OWNER/REPO/releases/latest/download/latest.json`
+- Static URL: `https://github.com/root-1412/Soundify/releases/latest/download/latest.json`
   (not the API, to avoid rate limits).
 - Verify SHA-256; verify the manifest/artifact signature when signing is set up.
 - Download in the background, then prompt to restart.

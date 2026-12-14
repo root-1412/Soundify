@@ -2,8 +2,31 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { $, toast } from "./dom.js";
 import { setTab } from "./router.js";
+import { state } from "./state.js";
+import { createUpdater } from "./updater.js";
 
-let pendingUpdate = null;
+function renderUpdateButton(snapshot) {
+  const button = $("update-button");
+  if (!button) return;
+  if (snapshot.phase === "idle") {
+    button.classList.add("hidden");
+    button.textContent = "Update";
+    button.disabled = false;
+    button.title = "Update available";
+    return;
+  }
+  button.classList.remove("hidden");
+  button.textContent = snapshot.label || "Update";
+  button.disabled = snapshot.disabled;
+  button.title = snapshot.notes || "Update available";
+}
+
+const updater = createUpdater({
+  invoke,
+  toast,
+  getState: () => state,
+  onChange: renderUpdateButton,
+});
 
 export function renderShell() {
   document.querySelectorAll("[data-tab]").forEach((node) => {
@@ -13,35 +36,19 @@ export function renderShell() {
     });
   });
 
-  $("check-update-button")?.addEventListener("click", () => checkForUpdates({ manual: true }));
-
+  $("check-update-button")?.addEventListener("click", () =>
+    updater.check({ manual: true }),
+  );
   $("update-button")?.addEventListener("click", () => {
-    const url = pendingUpdate?.asset?.url;
-    if (!url) return;
-    invoke("open_download_page", { url }).catch((error) => toast(String(error), "error"));
+    void updater.activate();
   });
+  renderUpdateButton(updater.snapshot());
 }
 
-export async function checkForUpdates({ manual = false } = {}) {
+export function checkForUpdates({ manual = false } = {}) {
   if (!window.__TAURI_INTERNALS__) {
     if (manual) toast("Updates are checked by the installed desktop app.", "info");
-    return;
+    return Promise.resolve();
   }
-
-  try {
-    const result = await invoke("check_update", { manifestUrl: null });
-    if (result.update_available && result.asset) {
-      pendingUpdate = result;
-      const button = $("update-button");
-      if (button) {
-        button.textContent = `Update ${result.latest}`;
-        button.classList.remove("hidden");
-      }
-      if (manual) toast(`Soundify ${result.latest} is available.`, "info");
-    } else if (manual) {
-      toast(`Soundify ${result.current} is up to date.`, "success");
-    }
-  } catch (error) {
-    if (manual) toast(String(error), "error");
-  }
+  return updater.check({ manual });
 }

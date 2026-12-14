@@ -5,6 +5,7 @@ import { clamp, dbToGain, formatDuration, monoPeaks, trimRegion } from "../audio
 import { button, h, toast } from "../dom.js";
 import { baseName } from "../format.js";
 import { saveProject } from "../projects.js";
+import { state } from "../state.js";
 
 const AUDIO_EXTENSIONS = ["wav", "flac", "mp3", "m4a", "aac", "mp4", "mkv", "mov", "webm"];
 const GAIN_MIN = -24;
@@ -340,6 +341,7 @@ async function exportEdit() {
   }
   if (!outputPath) return;
 
+  state.activeJobs += 1;
   try {
     await invoke("render_editor", {
       sourcePath: editor.decodedPath,
@@ -353,6 +355,8 @@ async function exportEdit() {
     toast("Edit exported.", "success");
   } catch (error) {
     toast(String(error), "error");
+  } finally {
+    state.activeJobs = Math.max(0, state.activeJobs - 1);
   }
 }
 

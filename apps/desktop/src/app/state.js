@@ -86,6 +86,7 @@ export const state = {
   radius: RADII.includes(initialRadius) ? initialRadius : readSetting(STORAGE.radius, "soft"),
   motion: MOTIONS.includes(initialMotion) ? initialMotion : readSetting(STORAGE.motion, "full"),
   fontScale: FONT_SCALES.includes(initialFontScale) ? initialFontScale : readSetting(STORAGE.fontScale, "100"),
+  activeJobs: 0,
   loading: true,
   dashboardLoadedAt: 0,
   dashboardLoading: false,

@@ -102,3 +102,6 @@ jobs:
       - name: Check
         working-directory: apps/desktop/src-tauri
         run: cargo check
+      - name: Compile bundle verifier
+        working-directory: apps/desktop
+        run: rustc scripts/verify-linux-bundle.rs -o /tmp/verify-linux-bundle

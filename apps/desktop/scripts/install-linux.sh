@@ -16,20 +16,11 @@ echo "Building Soundify (embedded frontend)…"
 # leaves the webview pointing at localhost:1420.
 npm run tauri -- build --no-bundle
 
-# The transcription runtime is linked into the binary. Copy its shared objects
-# next to the release binary and give the binary an `$ORIGIN` rpath, so ship
-# those exact files in an app-local directory and start the app through a
-# wrapper that puts that directory on LD_LIBRARY_PATH as well.
-#
-# The Cargo build script can run before the CrispASR dependency has finished
-# building, so its copy is best-effort. Stage from the finished build tree here.
+# The transcription runtime is linked into the binary. The Cargo build script
+# stages its shared objects next to the release binary with a `$ORIGIN` rpath,
+# so ship those exact files in an app-local directory and start the app through
+# a wrapper that puts that directory on LD_LIBRARY_PATH as well.
 shopt -s nullglob
-RUNTIME_DIR=$(find src-tauri/target/release/build -type d -name crispasr-build -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)
-if [ -n "$RUNTIME_DIR" ]; then
-  cp -a "$RUNTIME_DIR"/src/libcrispasr.so* src-tauri/target/release/
-  cp -a "$RUNTIME_DIR"/ggml/src/libggml*.so* src-tauri/target/release/
-fi
-
 CRISP_LIBS=(src-tauri/target/release/libcrispasr.so*)
 GGML_LIBS=(src-tauri/target/release/libggml*.so*)
 if [ "${#CRISP_LIBS[@]}" -eq 0 ] || [ "${#GGML_LIBS[@]}" -eq 0 ]; then

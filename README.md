@@ -73,9 +73,24 @@ for audio preview. The script installs the icons under
 `~/.local/share/applications/com.soundify.desktop`, so Soundify appears in the
 app launcher with its icon. Re-run the script after rebuilding.
 
-`npm run tauri -- build` alone builds the release binary and its runtime
-libraries, but the AppImage/deb bundlers do not yet include the CrispASR
-libraries; use the install script for the local Linux app.
+`npm run tauri -- build --bundles deb appimage` builds Linux packages with the
+CrispASR/GGML runtime libraries and Tauri's GStreamer asset plugin included.
+The Cargo build script stages the shared libraries next to the release binary
+with an `$ORIGIN` runpath, so they resolve from the packaged resource
+directory on machines without the build tree. The AppImage target enables
+`bundleMediaFramework` so `asset://` audio preview works, and needs `patchelf`
+on the build machine. After building, verify the artifacts with:
+
+```bash
+rustc scripts/verify-linux-bundle.rs -o /tmp/verify-linux-bundle
+/tmp/verify-linux-bundle
+```
+
+Pushing a `vMAJOR.MINOR.PATCH` tag (or manually running the **Release**
+workflow with an existing tag) builds and verifies the Linux bundles, generates
+`latest.json`, and publishes them to GitHub Releases. The in-app updater checks
+`https://github.com/root-1412/Soundify/releases/latest/download/latest.json`.
+See `docs/release.md` for the release tool and manual commands.
 
 ## Run the Android app
 
@@ -112,7 +127,7 @@ mise exec -- cargo run -p soundify-cli -- models list
 
 # Check GitHub Releases for an update
 mise exec -- cargo run -p soundify-cli -- update check \
-  --manifest https://github.com/OWNER/REPO/releases/latest/download/latest.json
+  --manifest https://github.com/root-1412/Soundify/releases/latest/download/latest.json
 ```
 
 ## How the model flow works

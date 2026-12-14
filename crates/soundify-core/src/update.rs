@@ -25,6 +25,8 @@ pub enum UpdateError {
     NoAsset(String),
     #[error("artifact hash mismatch: expected {expected}, got {actual}")]
     HashMismatch { expected: String, actual: String },
+    #[error("artifact size mismatch: expected {expected} bytes, got {actual}")]
+    SizeMismatch { expected: u64, actual: u64 },
     #[error("model store error: {0}")]
     ModelStore(#[from] crate::modelstore::ModelStoreError),
 }
@@ -38,7 +40,7 @@ pub struct UpdateAsset {
     pub size_bytes: Option<u64>,
     /// Ed25519/minisign signature over the artifact or manifest. Optional for
     /// now; SHA-256 is always required.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
 }
 
@@ -109,6 +111,60 @@ pub fn verify_asset(path: &Path, asset: &UpdateAsset) -> Result<(), UpdateError>
     }
 }
 
+/// Download an update artifact to `destination` and verify it before exposing
+/// the file at its final path.
+///
+/// The response is streamed to a sibling `.part` file so a failed or tampered
+/// download never replaces an existing artifact. A `size_bytes` value of `0`
+/// or `None` means the manifest did not declare a size.
+pub fn download_asset(asset: &UpdateAsset, destination: &Path) -> Result<(), UpdateError> {
+    let response = ureq::get(&asset.url)
+        .timeout(std::time::Duration::from_secs(300))
+        .call()
+        .map_err(|error| UpdateError::Http(error.to_string()))?;
+
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let temp = destination.with_file_name(format!(
+        "{}.part",
+        destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("update")
+    ));
+
+    let result = (|| -> Result<(), UpdateError> {
+        let mut file = std::fs::File::create(&temp)?;
+        let written = std::io::copy(&mut response.into_reader(), &mut file)?;
+        file.sync_all()?;
+        drop(file);
+
+        if let Some(expected) = asset.size_bytes.filter(|size| *size > 0)
+            && expected != written
+        {
+            return Err(UpdateError::SizeMismatch {
+                expected,
+                actual: written,
+            });
+        }
+
+        verify_asset(&temp, asset)?;
+
+        if std::fs::rename(&temp, destination).is_err() {
+            let _ = std::fs::remove_file(destination);
+            std::fs::rename(&temp, destination)?;
+        }
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
 fn parse_version(value: &str) -> Result<semver::Version, UpdateError> {
     let trimmed = value.trim().trim_start_matches('v');
     semver::Version::parse(trimmed).map_err(|_| UpdateError::InvalidVersion(value.to_string()))
@@ -167,5 +223,91 @@ mod tests {
             signature: None,
         };
         verify_asset(&path, &asset).unwrap();
+    }
+
+    /// Serve one HTTP response from a local socket and return its URL.
+    fn serve_once(status: &str, body: &'static [u8]) -> String {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let status = status.to_string();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            let header = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body);
+        });
+        format!("http://{address}/asset.bin")
+    }
+
+    fn asset_for(url: String, body: &[u8]) -> UpdateAsset {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(body);
+        UpdateAsset {
+            url,
+            sha256: hex::encode(digest),
+            size_bytes: Some(body.len() as u64),
+            signature: None,
+        }
+    }
+
+    #[test]
+    fn downloads_and_verifies_an_asset() {
+        let body = b"update payload";
+        let asset = asset_for(serve_once("200 OK", body), body);
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("nested").join("Soundify.AppImage");
+
+        download_asset(&asset, &destination).unwrap();
+
+        assert_eq!(std::fs::read(&destination).unwrap(), body);
+    }
+
+    #[test]
+    fn download_rejects_a_hash_mismatch_and_cleans_up() {
+        let body = b"tampered";
+        let mut asset = asset_for(serve_once("200 OK", body), body);
+        asset.sha256 = "0".repeat(64);
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("Soundify.AppImage");
+
+        let error = download_asset(&asset, &destination).unwrap_err();
+
+        assert!(matches!(error, UpdateError::HashMismatch { .. }));
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn download_rejects_a_size_mismatch_and_cleans_up() {
+        let body = b"short";
+        let mut asset = asset_for(serve_once("200 OK", body), body);
+        asset.size_bytes = Some(100);
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("Soundify.AppImage");
+
+        let error = download_asset(&asset, &destination).unwrap_err();
+
+        assert!(matches!(error, UpdateError::SizeMismatch { .. }));
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn download_reports_http_errors_and_leaves_no_file() {
+        let asset = asset_for(serve_once("404 Not Found", b"missing"), b"missing");
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("Soundify.AppImage");
+
+        let error = download_asset(&asset, &destination).unwrap_err();
+
+        assert!(matches!(error, UpdateError::Http(_)));
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 }

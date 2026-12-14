@@ -11,6 +11,7 @@ import {
 import { button, h, toast } from "../dom.js";
 import { baseName } from "../format.js";
 import { saveProject } from "../projects.js";
+import { state } from "../state.js";
 
 const AUDIO_EXTENSIONS = ["wav", "flac", "mp3", "m4a", "aac", "mp4", "mkv", "mov", "webm"];
 const MAX_STEMS = 8;
@@ -469,6 +470,7 @@ async function exportMix() {
   }
   if (!outputPath) return;
 
+  state.activeJobs += 1;
   try {
     await invoke("render_mix", {
       stems,
@@ -478,6 +480,8 @@ async function exportMix() {
     toast("Mix exported.", "success");
   } catch (error) {
     toast(String(error), "error");
+  } finally {
+    state.activeJobs = Math.max(0, state.activeJobs - 1);
   }
 }
 

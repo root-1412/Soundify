@@ -8,13 +8,12 @@ use serde::{Deserialize, Serialize};
 use soundify_core::catalog::Task;
 use soundify_core::modelstore::ModelStore;
 use soundify_core::recommend::{Recommendation, Recommender};
+use soundify_core::update::{download_asset, verify_asset};
 use soundify_core::{
     current_platform_key, HardwareProfile, InstalledModel, ModelCatalog, SoundifySettings,
-    UpdateManifest,
+    UpdateAsset, UpdateManifest,
 };
-use soundify_engine::{
-    BsRoformerModel, MusicSeparationOptions, SeparationOptions, separate_file,
-};
+use soundify_engine::{separate_file, BsRoformerModel, MusicSeparationOptions, SeparationOptions};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Serialize)]
@@ -83,6 +82,18 @@ struct UpdateCheck {
 }
 
 #[derive(Serialize)]
+struct UpdateDownload {
+    version: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+struct UpdateInstall {
+    restart_required: bool,
+    message: String,
+}
+
+#[derive(Serialize)]
 struct PreflightReport {
     ok: bool,
     issues: Vec<soundify_core::preflight::PreflightIssue>,
@@ -109,26 +120,58 @@ struct MusicSeparationOutcome {
     peak: f32,
 }
 
-const DEFAULT_UPDATE_URL: &str =
-    "https://github.com/m0-3az/Soundify/releases/latest/download/latest.json";
+const DEFAULT_UPDATE_URL: &str = concat!(
+    env!("CARGO_PKG_REPOSITORY"),
+    "/releases/latest/download/latest.json"
+);
 
 /// Make `asset://` audio work in an installed build.
 ///
 /// Tauri's asset protocol is served by a GStreamer plugin. A `--no-bundle`
 /// binary is not marked as packaged, so Tauri never adds the plugin directory
-/// to `GST_PLUGIN_PATH`; WebKit then shows every stem as "Error".
+/// to `GST_PLUGIN_PATH`; WebKit then shows every stem as "Error". Bundled
+/// deb builds ship the plugin in the Tauri resource directory
+/// (`/usr/lib/Soundify/gstreamer-1.0`); AppImage builds with
+/// `bundleMediaFramework` place it in `/usr/lib/gstreamer-1.0`.
 fn setup_asset_media_plugin() {
-    let Some(home) = std::env::var_os("HOME") else {
+    let mut candidates = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(
+            PathBuf::from(home)
+                .join(".local")
+                .join("lib")
+                .join("Soundify")
+                .join("gstreamer-1.0"),
+        );
+    }
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        let appdir = PathBuf::from(appdir);
+        candidates.push(
+            appdir
+                .join("usr")
+                .join("lib")
+                .join("Soundify")
+                .join("gstreamer-1.0"),
+        );
+        candidates.push(appdir.join("usr").join("lib").join("gstreamer-1.0"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("gstreamer-1.0"));
+            candidates.push(
+                dir.join("..")
+                    .join("lib")
+                    .join("Soundify")
+                    .join("gstreamer-1.0"),
+            );
+            candidates.push(dir.join("..").join("lib").join("gstreamer-1.0"));
+        }
+    }
+    candidates.push(PathBuf::from("/usr/lib/Soundify").join("gstreamer-1.0"));
+
+    let Some(plugin_dir) = candidates.into_iter().find(|path| path.is_dir()) else {
         return;
     };
-    let plugin_dir = PathBuf::from(home)
-        .join(".local")
-        .join("lib")
-        .join("Soundify")
-        .join("gstreamer-1.0");
-    if !plugin_dir.is_dir() {
-        return;
-    }
 
     let mut paths = vec![plugin_dir];
     if let Some(existing) = std::env::var_os("GST_PLUGIN_PATH") {
@@ -356,6 +399,163 @@ async fn check_update(manifest_url: Option<String>) -> Result<UpdateCheck, Strin
     .map_err(|error| error.to_string())?
 }
 
+fn update_file_name(url: &str) -> String {
+    let trimmed = url.split(['?', '#']).next().unwrap_or(url);
+    let last = trimmed.rsplit('/').next().unwrap_or("");
+    let cleaned: String = last
+        .chars()
+        .filter(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "Soundify-update".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn is_safe_version_segment(version: &str) -> bool {
+    !version.is_empty()
+        && version != "."
+        && version != ".."
+        && version.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
+}
+
+fn update_download_path(
+    version: &str,
+    url: &str,
+    root: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if !is_safe_version_segment(version) {
+        return Err(format!("invalid update version `{version}`"));
+    }
+    let base = root.unwrap_or_else(|| {
+        dirs::data_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Soundify")
+    });
+    Ok(base
+        .join("updates")
+        .join(version)
+        .join(update_file_name(url)))
+}
+
+#[tauri::command]
+async fn download_update(version: String, asset: UpdateAsset) -> Result<UpdateDownload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let destination = update_download_path(&version, &asset.url, None)?;
+        if destination.is_file() && verify_asset(&destination, &asset).is_ok() {
+            return Ok(UpdateDownload {
+                version,
+                path: destination.display().to_string(),
+            });
+        }
+        download_asset(&asset, &destination).map_err(|error| error.to_string())?;
+        Ok(UpdateDownload {
+            version,
+            path: destination.display().to_string(),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn install_linux_appimage(downloaded: &Path, destination: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let file_name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "the running AppImage path has no file name".to_string())?;
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let backup = destination.with_file_name(format!("{file_name}.previous"));
+    std::fs::copy(destination, &backup)
+        .map_err(|error| format!("could not back up the current AppImage: {error}"))?;
+
+    let temp = parent.join(format!(".Soundify-update-{}.AppImage", std::process::id()));
+    let result = (|| -> Result<(), String> {
+        std::fs::copy(downloaded, &temp)
+            .map_err(|error| format!("could not stage the new AppImage: {error}"))?;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))
+            .map_err(|error| format!("could not make the new AppImage executable: {error}"))?;
+        std::fs::rename(&temp, destination)
+            .map_err(|error| format!("could not replace the current AppImage: {error}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn install_update_sync(version: &str, path: &Path) -> Result<UpdateInstall, String> {
+    if !path.is_file() {
+        return Err(format!(
+            "downloaded update `{}` does not exist",
+            path.display()
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let current = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+            .ok_or_else(|| {
+                "Automatic updates install into a running AppImage. Download the new release from GitHub instead.".to_string()
+            })?;
+        install_linux_appimage(path, &current)?;
+        Ok(UpdateInstall {
+            restart_required: true,
+            message: format!("Soundify {version} is installed. Restart to use it."),
+        })
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = std::process::Command::new(path)
+            .args([
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CLOSEAPPLICATIONS",
+            ])
+            .status()
+            .map_err(|error| format!("could not run the update installer: {error}"))?;
+        if !status.success() {
+            return Err(format!("the update installer exited with {status}"));
+        }
+        Ok(UpdateInstall {
+            restart_required: true,
+            message: format!("Soundify {version} is installed. Restart to use it."),
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        let _ = version;
+        Err("automatic updates are not supported on this platform".to_string())
+    }
+}
+
+#[tauri::command]
+async fn install_update(version: String, path: String) -> Result<UpdateInstall, String> {
+    tauri::async_runtime::spawn_blocking(move || install_update_sync(&version, Path::new(&path)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.restart();
+}
+
 fn separation_dir(root: Option<PathBuf>) -> PathBuf {
     let base = root.unwrap_or_else(|| {
         dirs::data_dir()
@@ -519,8 +719,7 @@ async fn run_music_separation(
     tauri::async_runtime::spawn_blocking(move || {
         let settings = SoundifySettings::load();
         let threads = settings.effective_threads();
-        let output_dir =
-            music_separation_dir(settings.output_dir.clone().map(PathBuf::from));
+        let output_dir = music_separation_dir(settings.output_dir.clone().map(PathBuf::from));
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
         // A custom output folder lives outside the asset protocol's static
         // scope, so grant only the folder this run writes to.
@@ -567,8 +766,7 @@ async fn run_music_separation(
             ("Vocals", "vocals.wav", &stems.vocals),
         ] {
             let path = output_dir.join(file_name);
-            soundify_engine::write_pcm16(&path, audio, 1.0)
-                .map_err(|error| error.to_string())?;
+            soundify_engine::write_pcm16(&path, audio, 1.0).map_err(|error| error.to_string())?;
             files.push(MusicStemFile {
                 label: label.to_string(),
                 path: path.display().to_string(),
@@ -576,10 +774,7 @@ async fn run_music_separation(
             });
         }
 
-        let peak = files
-            .iter()
-            .map(|file| file.peak)
-            .fold(0f32, f32::max);
+        let peak = files.iter().map(|file| file.peak).fold(0f32, f32::max);
 
         Ok(MusicSeparationOutcome {
             output_dir: output_dir.display().to_string(),
@@ -665,8 +860,7 @@ async fn render_mix(
                 .map_err(|error| error.to_string())?;
             sample_rate = audio.sample_rate;
             let stereo = audio.stereo().map_err(|error| error.to_string())?;
-            let offset =
-                (stem.offset_ms / 1000.0 * audio.sample_rate as f64).round() as i64;
+            let offset = (stem.offset_ms / 1000.0 * audio.sample_rate as f64).round() as i64;
             decoded.push((stem, stereo, offset));
         }
 
@@ -768,8 +962,9 @@ async fn render_editor(
             left.push(stereo.channels[0][start + index] * envelope);
             right.push(stereo.channels[1][start + index] * envelope);
         }
-        let edited = soundify_engine::wav::Audio::from_channels(audio.sample_rate, vec![left, right])
-            .map_err(|error| error.to_string())?;
+        let edited =
+            soundify_engine::wav::Audio::from_channels(audio.sample_rate, vec![left, right])
+                .map_err(|error| error.to_string())?;
         if let Some(parent) = Path::new(&output_path).parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
@@ -943,6 +1138,9 @@ fn main() {
             import_model,
             remove_model,
             check_update,
+            download_update,
+            install_update,
+            restart_app,
             open_download_page,
             run_separation,
             run_music_separation,
@@ -1000,6 +1198,91 @@ mod tests {
         let written = std::fs::read_to_string(&target).expect("the file should be readable");
         assert!(written.contains("00:00:00,000 --> 00:00:02,500"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_url_points_at_this_repository() {
+        assert_eq!(
+            DEFAULT_UPDATE_URL,
+            "https://github.com/root-1412/Soundify/releases/latest/download/latest.json"
+        );
+        assert_eq!(
+            DEFAULT_UPDATE_URL,
+            concat!(
+                env!("CARGO_PKG_REPOSITORY"),
+                "/releases/latest/download/latest.json"
+            )
+        );
+    }
+
+    #[test]
+    fn update_download_path_uses_a_safe_version_and_file_name() {
+        let root = scratch_dir("update-path");
+        let path = update_download_path(
+            "0.2.0",
+            "https://example.test/releases/download/v0.2.0/Soundify-0.2.0.AppImage?token=abc",
+            Some(root.clone()),
+        )
+        .expect("the path should be accepted");
+
+        assert_eq!(
+            path,
+            root.join("updates")
+                .join("0.2.0")
+                .join("Soundify-0.2.0.AppImage")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn update_download_path_rejects_traversal_versions() {
+        let root = scratch_dir("update-traversal");
+        for version in ["../etc", "0.2/0", "", ".."] {
+            assert!(
+                update_download_path(
+                    version,
+                    "https://example.test/update.bin",
+                    Some(root.clone())
+                )
+                .is_err(),
+                "version `{version}` should be rejected"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn update_file_name_falls_back_when_the_url_has_no_usable_name() {
+        assert_eq!(update_file_name("https://example.test/"), "Soundify-update");
+        assert_eq!(
+            update_file_name("https://example.test/assets/Soundify.deb"),
+            "Soundify.deb"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installing_an_appimage_keeps_a_previous_copy_and_sets_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = scratch_dir("update-appimage");
+        let current = dir.join("Soundify.AppImage");
+        let downloaded = dir.join("downloaded.AppImage");
+        std::fs::write(&current, b"old version").unwrap();
+        std::fs::write(&downloaded, b"new version").unwrap();
+
+        install_linux_appimage(&downloaded, &current).expect("install should succeed");
+
+        assert_eq!(std::fs::read(&current).unwrap(), b"new version");
+        assert_eq!(
+            std::fs::read(dir.join("Soundify.AppImage.previous")).unwrap(),
+            b"old version"
+        );
+        assert_ne!(
+            std::fs::metadata(&current).unwrap().permissions().mode() & 0o111,
+            0
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
