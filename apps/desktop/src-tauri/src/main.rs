@@ -441,6 +441,11 @@ async fn run_separation(
             .map(PathBuf::from)
             .unwrap_or_else(|| separation_dir(settings.output_dir.clone().map(PathBuf::from)));
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
+        // The asset protocol only serves the app's own storage. A custom output
+        // folder is outside that scope, so grant just this run's folder.
+        app.asset_protocol_scope()
+            .allow_directory(&output_dir, false)
+            .map_err(|error| format!("could not expose the output folder for playback: {error}"))?;
 
         let temporary = output_dir.join("input-48k.wav");
         let ffmpeg = std::env::var("SOUNDIFY_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string());
@@ -517,6 +522,11 @@ async fn run_music_separation(
         let output_dir =
             music_separation_dir(settings.output_dir.clone().map(PathBuf::from));
         std::fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
+        // A custom output folder lives outside the asset protocol's static
+        // scope, so grant only the folder this run writes to.
+        app.asset_protocol_scope()
+            .allow_directory(&output_dir, false)
+            .map_err(|error| format!("could not expose the output folder for playback: {error}"))?;
 
         let temporary = cache_audio_path();
         decode_to_wav(&input_path, &temporary, 44_100, 2)?;
