@@ -13,26 +13,18 @@ fn main() {
         println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/Soundify");
     }
 
+    tauri_build::build();
+
     #[cfg(target_os = "linux")]
     {
-        // Stage the runtime libraries before tauri_build::build() validates
-        // and copies bundle.resources. Cargo builds dependency build scripts
-        // (and therefore CrispASR) first, so the library tree already exists.
+        // Stage runtime libraries for local dev runs when the dependency build
+        // tree is already available. Linux release bundles are staged later by
+        // `beforeBundleCommand` (scripts/stage-linux-runtime.rs), after Cargo
+        // has definitely finished building CrispASR.
         if let Some(profile_dir) = profile_dir() {
             copy_runtime_libraries(&profile_dir, &profile_dir);
-            if std::env::var("PROFILE").as_deref() != Ok("release") {
-                // bundle.resources points at target/release; make sure a fresh
-                // debug/dev build can still resolve them for resource copying.
-                if let Some(target_dir) = profile_dir.parent() {
-                    let release_dir = target_dir.join("release");
-                    let _ = fs::create_dir_all(&release_dir);
-                    copy_runtime_libraries(&profile_dir, &release_dir);
-                }
-            }
         }
     }
-
-    tauri_build::build();
 }
 
 #[cfg(target_os = "linux")]

@@ -16,10 +16,12 @@ echo "Building Soundify (embedded frontend)…"
 # leaves the webview pointing at localhost:1420.
 npm run tauri -- build --no-bundle
 
-# The transcription runtime is linked into the binary. The Cargo build script
-# stages its shared objects next to the release binary with a `$ORIGIN` rpath,
-# so ship those exact files in an app-local directory and start the app through
-# a wrapper that puts that directory on LD_LIBRARY_PATH as well.
+# The transcription runtime is linked into the binary. Stage its shared
+# objects next to the release binary with a `$ORIGIN` rpath after the release
+# build, then ship those files in an app-local directory and start the app
+# through a wrapper that puts that directory on LD_LIBRARY_PATH as well.
+rustc scripts/stage-linux-runtime.rs -o src-tauri/target/stage-linux-runtime
+src-tauri/target/stage-linux-runtime src-tauri/target/release
 shopt -s nullglob
 CRISP_LIBS=(src-tauri/target/release/libcrispasr.so*)
 GGML_LIBS=(src-tauri/target/release/libggml*.so*)

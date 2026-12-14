@@ -64,13 +64,15 @@ From `apps/desktop`:
 npm run tauri -- build --bundles deb appimage
 ```
 
-The Cargo build script (`src-tauri/build.rs`) copies the CrispASR/GGML shared
-libraries from the dependency build tree next to the release binary and
-rewrites their ELF `RUNPATH` to `$ORIGIN`. `tauri.conf.json` bundles the
-`libcrispasr.so.1` and `libggml*.so.1` files as Tauri resources (installed to
-`/usr/lib/Soundify`), and the binary carries `$ORIGIN/../lib/Soundify` in its
-`RUNPATH`. The AppImage target also enables `bundleMediaFramework` so the
-GStreamer `asset://` plugin is included and audio preview works.
+The Linux `beforeBundleCommand` (`scripts/stage-linux-runtime.rs`) runs after
+the release build, copies the four CrispASR/GGML SONAME libraries from the
+dependency build tree next to the release binary, and rewrites their ELF
+`RUNPATH` to `$ORIGIN`. `tauri.linux.conf.json` maps those files into
+`/usr/lib/Soundify` for both the deb and AppImage, and the binary carries
+`$ORIGIN/../lib/Soundify` in its `RUNPATH`. The AppImage target also enables
+`bundleMediaFramework` so the GStreamer `asset://` plugin is included and audio
+preview works. (`src-tauri/build.rs` also stages libraries for local dev builds
+when the CrispASR build tree is already present.)
 
 The AppImage build requires `patchelf` (the CI desktop job installs it).
 Verify both artifacts after building:

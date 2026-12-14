@@ -75,11 +75,13 @@ app launcher with its icon. Re-run the script after rebuilding.
 
 `npm run tauri -- build --bundles deb appimage` builds Linux packages with the
 CrispASR/GGML runtime libraries and Tauri's GStreamer asset plugin included.
-The Cargo build script stages the shared libraries next to the release binary
-with an `$ORIGIN` runpath, so they resolve from the packaged resource
-directory on machines without the build tree. The AppImage target enables
-`bundleMediaFramework` so `asset://` audio preview works, and needs `patchelf`
-on the build machine. After building, verify the artifacts with:
+The Linux bundle config (`tauri.linux.conf.json`) runs
+`scripts/stage-linux-runtime.rs` before bundling to copy the shared libraries
+next to the release binary with an `$ORIGIN` runpath, then places them in the
+packaged resource directory on machines without the build tree. The AppImage
+target enables `bundleMediaFramework` so `asset://` audio preview works, and
+needs `patchelf` on the build machine. After building, verify the artifacts
+with:
 
 ```bash
 rustc scripts/verify-linux-bundle.rs -o /tmp/verify-linux-bundle
