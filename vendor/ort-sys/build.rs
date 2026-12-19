@@ -61,8 +61,10 @@ fn fetch_file(source_url: &str) -> Vec<u8> {
 
 #[cfg(feature = "download-binaries")]
 fn find_dist(target: &str, feature_set: &str) -> Option<(&'static str, &'static str)> {
+	// `str::lines` strips the optional `\r` from CRLF checkouts (for example,
+	// Windows runners with `core.autocrlf=true`), keeping the hash clean.
 	DIST_TABLE
-		.split('\n')
+		.lines()
 		.filter(|c| !c.is_empty() && !c.starts_with('#'))
 		.map(|c| c.split('\t').collect::<Vec<_>>())
 		.find(|c| c[0] == feature_set && c[1] == target)
