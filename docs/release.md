@@ -127,7 +127,11 @@ those DLLs beside the executable after stopping a running copy of the app, and
 4. **publish** — downloads both artifact sets, generates a single `latest.json`
    containing the `linux-x86_64` AppImage entry and `windows-x86_64` installer
    entry (SHA-256 and size computed from the built files), creates the GitHub
-   Release if needed, uploads the installers first and `latest.json` last.
+   Release as a draft if missing, uploads the AppImage, deb, installer and
+   `latest.json` (clobbering existing assets), then runs
+   `gh release edit --draft=false --prerelease=false --latest` to publish it.
+   This also republishes a release that became a hidden draft after its tag was
+   moved.
 
 Generate or validate a manifest locally with the release tool:
 
