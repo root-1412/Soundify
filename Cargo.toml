@@ -28,3 +28,6 @@ ureq = { version = "2", features = ["json"] }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[patch.crates-io]
+ort-sys = { path = "vendor/ort-sys" }

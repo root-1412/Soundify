@@ -130,7 +130,7 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP "soundify-install"
           $process = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Silent install failed with exit code $($process.ExitCode)" }
-          foreach ($file in @("soundify-desktop.exe", "crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll")) {
+          foreach ($file in @("soundify-desktop.exe", "crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "DirectML.dll")) {
             if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app is missing $file" }
           }
           $assets = Join-Path $env:RUNNER_TEMP "windows-assets"

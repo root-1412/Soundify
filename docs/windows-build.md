@@ -40,18 +40,20 @@ apps\desktop\src-tauri\target\release\bundle\nsis\Soundify_<version>_x64-setup.e
 ```
 
 The NSIS installer installs per-user (`currentUser`) and bundles the CrispASR
-runtime DLLs next to `soundify-desktop.exe`:
+and ONNX Runtime runtime DLLs next to `soundify-desktop.exe`:
 
 - `crispasr.dll`
 - `ggml.dll`
 - `ggml-base.dll`
 - `ggml-cpu.dll`
+- `DirectML.dll` (from the ONNX Runtime package used by the Rust engine)
 
 `tauri.windows.conf.json` runs `scripts/stage-windows-runtime.rs` before
-bundling to copy those DLLs from the CrispASR build tree into
-`src-tauri\target\release`; `windows-hooks.nsh` packs them into the installer
-and removes them on uninstall. `bundleVCRuntime` includes the Visual C++
-runtime DLLs.
+bundling to copy the CrispASR DLLs from the CrispASR build tree into
+`src-tauri\target\release`; the vendored `ort-sys` patch places `DirectML.dll`
+from the ONNX Runtime package there too. `windows-hooks.nsh` packs those DLLs
+into the installer and removes them on uninstall. `bundleVCRuntime` includes
+the Visual C++ runtime DLLs.
 
 The app itself does not download models. Use the Models page to import or
 install the models you want. Transcription runs through CrispASR; ONNX Runtime
