@@ -86,3 +86,21 @@ test("the asset protocol is limited to app storage", () => {
 test("the tagline in the page is still present", () => {
   assert.match(html, /Local audio workspace/);
 });
+
+test("the Windows installer hook resolves runtime DLLs from the Tauri directory", () => {
+  const hook = read("src-tauri/windows-hooks.nsh");
+  const windowsConfig = JSON.parse(read("src-tauri/tauri.windows.conf.json"));
+  assert.equal(windowsConfig.bundle?.windows?.nsis?.installerHooks, "windows-hooks.nsh");
+  assert.doesNotMatch(
+    hook,
+    /\$\{__FILEDIR__\}/,
+    "NSIS __FILEDIR__ is the generated installer directory, not src-tauri",
+  );
+  for (const dll of ["crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "DirectML.dll"]) {
+    const source = "${TAURIDIR}\\target\\release\\" + dll;
+    assert.ok(hook.includes(`File /oname=${dll} "${source}"`), `missing bundled ${dll}`);
+    assert.ok(hook.includes(`Delete "$INSTDIR\\${dll}"`), `missing uninstall cleanup for ${dll}`);
+  }
+  assert.match(hook, /!macro NSIS_HOOK_POSTINSTALL[\s\S]*!insertmacro SoundifyRuntimeDlls/);
+  assert.match(hook, /!macro NSIS_HOOK_POSTUNINSTALL[\s\S]*Delete "\$INSTDIR\\crispasr\.dll"/);
+});

@@ -1,17 +1,20 @@
 ; Bundle the CrispASR/GGML runtime DLLs next to soundify-desktop.exe.
 ;
-; They are staged into target\release by scripts\stage-windows-runtime.rs,
+; They are staged into src-tauri\target\release by stage-windows-runtime.rs,
 ; which runs in beforeBundleCommand after Cargo has built the CrispASR tree.
+; Tauri defines TAURIDIR (the canonical directory holding tauri.conf.json)
+; before including this hook, so the DLL paths are independent of the
+; generated installer script's location in target\release\nsis\x64.
 ; Install them in POSTINSTALL so the NSIS template has already stopped a
 ; running copy of Soundify (releasing DLL locks) before overwriting files.
 
 !macro SoundifyRuntimeDlls
   SetOutPath "$INSTDIR"
-  File /oname=crispasr.dll "${__FILEDIR__}\target\release\crispasr.dll"
-  File /oname=ggml.dll "${__FILEDIR__}\target\release\ggml.dll"
-  File /oname=ggml-base.dll "${__FILEDIR__}\target\release\ggml-base.dll"
-  File /oname=ggml-cpu.dll "${__FILEDIR__}\target\release\ggml-cpu.dll"
-  File /oname=DirectML.dll "${__FILEDIR__}\target\release\DirectML.dll"
+  File /oname=crispasr.dll "${TAURIDIR}\target\release\crispasr.dll"
+  File /oname=ggml.dll "${TAURIDIR}\target\release\ggml.dll"
+  File /oname=ggml-base.dll "${TAURIDIR}\target\release\ggml-base.dll"
+  File /oname=ggml-cpu.dll "${TAURIDIR}\target\release\ggml-cpu.dll"
+  File /oname=DirectML.dll "${TAURIDIR}\target\release\DirectML.dll"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
