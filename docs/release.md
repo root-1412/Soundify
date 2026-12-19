@@ -104,9 +104,13 @@ at them). They are not bundled into the installer.
 `tauri.windows.conf.json` runs `scripts/stage-windows-runtime.rs` as
 `beforeBundleCommand` after Cargo has built CrispASR. It copies `crispasr.dll`
 and the `ggml*.dll` runtime files next to `soundify-desktop.exe`; the vendored
-`ort-sys` patch places `DirectML.dll` from the ONNX Runtime package there too. The NSIS installer hook (`windows-hooks.nsh`) installs
-those DLLs beside the executable after stopping a running copy of the app, and
-`bundleVCRuntime` includes the Visual C++ runtime. The installer is written to
+`ort-sys` patch places `DirectML.dll` from the ONNX Runtime package there too.
+CrispASR also needs the MSVC x64 OpenMP runtime, so the staging script copies
+`vcomp140.dll` from `VCToolsRedistDir` (x64 folder) or falls back to
+`%SystemRoot%\System32`; Tauri's `bundleVCRuntime` does not include it. The
+NSIS installer hook (`windows-hooks.nsh`) installs those DLLs beside the
+executable after stopping a running copy of the app, and `bundleVCRuntime`
+includes the base Visual C++ runtime. The installer is written to
 `src-tauri/target/release/bundle/nsis/Soundify_<ver>_x64-setup.exe`.
 
 ## Automated releases

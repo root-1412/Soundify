@@ -96,7 +96,7 @@ test("the Windows installer hook resolves runtime DLLs from the Tauri directory"
     /\$\{__FILEDIR__\}/,
     "NSIS __FILEDIR__ is the generated installer directory, not src-tauri",
   );
-  for (const dll of ["crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "DirectML.dll"]) {
+  for (const dll of ["crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "DirectML.dll", "vcomp140.dll"]) {
     const source = "${TAURIDIR}\\target\\release\\" + dll;
     assert.ok(hook.includes(`File /oname=${dll} "${source}"`), `missing bundled ${dll}`);
     assert.ok(hook.includes(`Delete "$INSTDIR\\${dll}"`), `missing uninstall cleanup for ${dll}`);

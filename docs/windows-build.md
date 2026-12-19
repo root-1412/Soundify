@@ -54,13 +54,17 @@ and ONNX Runtime runtime DLLs next to `soundify-desktop.exe`:
 - `ggml-base.dll`
 - `ggml-cpu.dll`
 - `DirectML.dll` (from the ONNX Runtime package used by the Rust engine)
+- `vcomp140.dll` (MSVC x64 OpenMP runtime used by CrispASR)
 
 `tauri.windows.conf.json` runs `scripts/stage-windows-runtime.rs` before
 bundling to copy the CrispASR DLLs from the CrispASR build tree into
 `src-tauri\target\release`; the vendored `ort-sys` patch places `DirectML.dll`
-from the ONNX Runtime package there too. `windows-hooks.nsh` packs those DLLs
-into the installer and removes them on uninstall. `bundleVCRuntime` includes
-the Visual C++ runtime DLLs.
+from the ONNX Runtime package there too. The staging script also copies
+`vcomp140.dll` from `VCToolsRedistDir` (preferring the `x64` folder) or
+`%SystemRoot%\System32`; `scripts/build-windows.ps1` loads the MSVC developer
+environment so `VCToolsRedistDir` is available. `windows-hooks.nsh` packs those
+DLLs into the installer and removes them on uninstall. `bundleVCRuntime`
+includes the base Visual C++ runtime DLLs, not OpenMP.
 
 The app itself does not download models. Use the Models page to import or
 install the models you want. Transcription runs through CrispASR; ONNX Runtime

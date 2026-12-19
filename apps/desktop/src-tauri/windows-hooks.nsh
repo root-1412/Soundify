@@ -15,6 +15,7 @@
   File /oname=ggml-base.dll "${TAURIDIR}\target\release\ggml-base.dll"
   File /oname=ggml-cpu.dll "${TAURIDIR}\target\release\ggml-cpu.dll"
   File /oname=DirectML.dll "${TAURIDIR}\target\release\DirectML.dll"
+  File /oname=vcomp140.dll "${TAURIDIR}\target\release\vcomp140.dll"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -27,5 +28,6 @@
   Delete "$INSTDIR\ggml-base.dll"
   Delete "$INSTDIR\ggml-cpu.dll"
   Delete "$INSTDIR\DirectML.dll"
+  Delete "$INSTDIR\vcomp140.dll"
   RMDir "$INSTDIR"
 !macroend

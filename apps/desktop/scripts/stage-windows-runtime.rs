@@ -27,8 +27,27 @@ fn main() {
 }
 
 fn stage(profile_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let redist = env::var_os("VCToolsRedistDir")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let system_root = env::var_os("SystemRoot")
+        .or_else(|| env::var_os("WINDIR"))
+        .map(PathBuf::from);
+    stage_with_sources(profile_dir, redist.as_deref(), system_root.as_deref())
+}
+
+fn stage_with_sources(
+    profile_dir: &Path,
+    redist_root: Option<&Path>,
+    system_root: Option<&Path>,
+) -> Result<Vec<PathBuf>, String> {
     let build_dir = newest_build_dir(profile_dir)?;
-    let dlls = find_runtime_dlls(&build_dir)?;
+    let mut dlls = find_runtime_dlls(&build_dir)?;
+    let vcomp = find_vcomp140(redist_root, system_root)?;
+    dlls.insert(
+        "vcomp140.dll".to_string(),
+        ("vcomp140.dll".to_string(), vcomp),
+    );
     fs::create_dir_all(profile_dir).map_err(|error| {
         format!(
             "could not create runtime directory {}: {error}",
@@ -54,6 +73,61 @@ fn stage(profile_dir: &Path) -> Result<Vec<PathBuf>, String> {
         profile_dir.display()
     );
     Ok(staged)
+}
+
+/// CrispASR uses the MSVC OpenMP runtime; Tauri's `bundleVCRuntime` only
+/// copies the base C/C++ runtime DLLs, so stage x64 `vcomp140.dll` too.
+fn find_vcomp140(
+    redist_root: Option<&Path>,
+    system_root: Option<&Path>,
+) -> Result<PathBuf, String> {
+    if let Some(root) = redist_root {
+        let mut matches = Vec::new();
+        collect_vcomp140(root, &mut matches);
+        matches.retain(|path| {
+            path.components().any(|component| {
+                component
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("x64")
+            })
+        });
+        matches.sort();
+        if let Some(found) = matches.into_iter().next() {
+            return Ok(found);
+        }
+    }
+    if let Some(root) = system_root {
+        let candidate = root.join("System32").join("vcomp140.dll");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(
+        "could not find x64 vcomp140.dll in VCToolsRedistDir or System32; install the Visual C++ x64 OpenMP runtime".to_string(),
+    )
+}
+
+fn collect_vcomp140(dir: &Path, matches: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            collect_vcomp140(&path, matches);
+        } else if file_type.is_file()
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("vcomp140.dll"))
+        {
+            matches.push(path);
+        }
+    }
 }
 
 /// Locate the newest `CrispASR` CMake tree under `<profile>/build`.
@@ -238,6 +312,22 @@ mod tests {
         build
     }
 
+    fn make_vcomp_redist(root: &Path) -> PathBuf {
+        let x64 = root.join("x64").join("Microsoft.VC143.OpenMP");
+        fs::create_dir_all(&x64).unwrap();
+        fs::write(x64.join("vcomp140.dll"), b"vcomp-x64").unwrap();
+        let x86 = root.join("x86").join("Microsoft.VC143.OpenMP");
+        fs::create_dir_all(&x86).unwrap();
+        fs::write(x86.join("vcomp140.dll"), b"vcomp-x86").unwrap();
+        x64
+    }
+
+    fn stage_fixture(temp: &TempDir, profile: &Path) -> Result<Vec<PathBuf>, String> {
+        let redist = temp.0.join("redist");
+        make_vcomp_redist(&redist);
+        stage_with_sources(profile, Some(&redist), None)
+    }
+
     fn filetime_stamp(_path: &Path, _time: SystemTime) -> Result<(), String> {
         // Directory mtimes cannot be set with std; test ordering by creating
         // the trees in sequence and sleeping briefly instead.
@@ -252,8 +342,8 @@ mod tests {
         fs::write(build.join("bin/Release/ggml-cpu.dll"), b"cpu").unwrap();
         fs::write(build.join("bin/Release/readme.txt"), b"ignore").unwrap();
 
-        let staged = stage(&profile).unwrap();
-        assert_eq!(staged.len(), 4);
+        let staged = stage_fixture(&temp, &profile).unwrap();
+        assert_eq!(staged.len(), 5);
         assert_eq!(fs::read(profile.join("crispasr.dll")).unwrap(), b"crisp");
         assert_eq!(fs::read(profile.join("ggml.dll")).unwrap(), b"ggml");
         assert_eq!(fs::read(profile.join("ggml-base.dll")).unwrap(), b"base");
@@ -286,7 +376,7 @@ mod tests {
         fs::create_dir_all(build.join("bin/Debug")).unwrap();
         fs::write(build.join("bin/Debug/ggml.dll"), b"debug").unwrap();
 
-        stage(&profile).unwrap();
+        stage_fixture(&temp, &profile).unwrap();
         assert_eq!(fs::read(profile.join("ggml.dll")).unwrap(), b"ggml");
     }
 
@@ -298,7 +388,7 @@ mod tests {
         fs::create_dir_all(&build).unwrap();
         fs::write(build.join("ggml.dll"), b"ggml").unwrap();
 
-        let error = stage(&profile).unwrap_err();
+        let error = stage_fixture(&temp, &profile).unwrap_err();
         assert!(error.contains("need crispasr.dll"));
     }
 
@@ -308,7 +398,41 @@ mod tests {
         let profile = temp.0.join("target/release");
         fs::create_dir_all(profile.join("build/crispasr-sys/hash/out/crispasr-build")).unwrap();
 
-        let error = stage(&profile).unwrap_err();
+        let error = stage_fixture(&temp, &profile).unwrap_err();
         assert!(error.contains("no crispasr.dll or ggml*.dll"));
+    }
+
+    #[test]
+    fn stages_vcomp140_preferring_the_x64_msvc_redistributable() {
+        let temp = TempDir::new("vcomp");
+        let profile = temp.0.join("target/release");
+        make_build(&profile, "crispasr-sys", "hash", Duration::ZERO);
+        let redist = temp.0.join("redist");
+        make_vcomp_redist(&redist);
+
+        let staged = stage_with_sources(&profile, Some(&redist), None).unwrap();
+        assert_eq!(staged.len(), 4);
+        assert_eq!(
+            fs::read(profile.join("vcomp140.dll")).unwrap(),
+            b"vcomp-x64"
+        );
+    }
+
+    #[test]
+    fn finds_vcomp140_in_system32_when_no_redist_is_configured() {
+        let temp = TempDir::new("vcomp-system");
+        let system_root = temp.0.join("Windows");
+        let system32 = system_root.join("System32");
+        fs::create_dir_all(&system32).unwrap();
+        fs::write(system32.join("vcomp140.dll"), b"vcomp-system").unwrap();
+
+        let found = find_vcomp140(None, Some(&system_root)).unwrap();
+        assert_eq!(found, system32.join("vcomp140.dll"));
+    }
+
+    #[test]
+    fn rejects_a_missing_vcomp140_runtime() {
+        let error = find_vcomp140(None, None).unwrap_err();
+        assert!(error.contains("vcomp140.dll"));
     }
 }
