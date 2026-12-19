@@ -14,6 +14,30 @@ rustc --version
 node --version
 npm --version
 
+# CrispASR configures CMake with Ninja when available, and CMake picks GCC
+# instead of MSVC unless the Visual Studio developer environment is active.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path $vswhere)) {
+    throw "vswhere.exe not found. Install Visual Studio 2022 Build Tools with the Desktop development with C++ workload."
+}
+$vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vsPath) {
+    throw "Visual Studio C++ build tools were not found. Install Visual Studio 2022 Build Tools with the Desktop development with C++ workload."
+}
+$vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+if (-not (Test-Path $vcvars)) {
+    throw "vcvars64.bat not found at $vcvars."
+}
+foreach ($line in (& cmd.exe /c "`"$vcvars`" >nul && set")) {
+    $separator = $line.IndexOf("=")
+    if ($separator -gt 0) {
+        [Environment]::SetEnvironmentVariable($line.Substring(0, $separator), $line.Substring($separator + 1), "Process")
+    }
+}
+if ($LASTEXITCODE -ne 0 -or -not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+    throw "Failed to initialize the MSVC developer environment from $vcvars."
+}
+
 $ffmpeg = if ($env:SOUNDIFY_FFMPEG) { $env:SOUNDIFY_FFMPEG } else { "ffmpeg" }
 $ffprobe = if ($env:SOUNDIFY_FFPROBE) { $env:SOUNDIFY_FFPROBE } else { "ffprobe" }
 foreach ($tool in @($ffmpeg, $ffprobe)) {

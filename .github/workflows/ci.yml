@@ -127,12 +127,22 @@ jobs:
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
+      - name: Enable MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Clippy
         working-directory: apps/desktop/src-tauri
         run: cargo clippy -- -D warnings
       - name: Test
         working-directory: apps/desktop/src-tauri
-        run: cargo test
+        shell: pwsh
+        run: |
+          $dlls = Get-ChildItem target\debug\build\crispasr-sys -Recurse -Filter crispasr.dll -ErrorAction SilentlyContinue
+          if (-not $dlls) { throw "crispasr.dll was not produced in the debug build output" }
+          $runtimeDirs = $dlls | ForEach-Object { $_.DirectoryName } | Sort-Object -Unique
+          $env:PATH = ($runtimeDirs -join ";") + ";" + $env:PATH
+          cargo test
       - name: Check
         working-directory: apps/desktop/src-tauri
         run: cargo check

@@ -25,12 +25,19 @@ From PowerShell at the repository root:
 .\scripts\build-windows.ps1
 ```
 
-Or from `apps\desktop`:
+Or from `apps\desktop` inside a **Visual Studio Developer PowerShell**
+(the script above initializes the MSVC environment for you):
 
 ```powershell
 npm install
 npm run tauri -- build --bundles nsis
 ```
+
+Initialize the MSVC developer environment before a direct `npm run tauri`
+build. CrispASR configures CMake with Ninja when it is available; without
+`cl.exe` and the Windows SDK on `PATH`, CMake can select a GNU toolchain from
+the machine's `PATH`, producing an import library that lacks CrispASR's
+microphone exports and fails at link time.
 
 Outputs:
 

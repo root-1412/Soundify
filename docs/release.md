@@ -89,8 +89,9 @@ GStreamer asset plugin.
 
 ## Packaging the Windows installer
 
-From `apps/desktop` on Windows (or `./scripts/build-windows.ps1` from the repo
-root):
+From Windows, run this from a Visual Studio Developer PowerShell, or use
+`./scripts/build-windows.ps1` from the repo root, which loads the MSVC
+developer environment first:
 
 ```powershell
 npm run tauri -- build --bundles nsis
@@ -118,9 +119,11 @@ those DLLs beside the executable after stopping a running copy of the app, and
 2. **linux** — installs WebKitGTK/GTK/`patchelf`, builds the frontend, runs
    `npm run tauri -- build --bundles deb appimage`, verifies both bundles and
    uploads the AppImage and deb.
-3. **windows** — builds the NSIS installer, silently installs it into a temp
-   folder on the runner to verify `soundify-desktop.exe` plus the runtime DLLs,
-   and uploads the installer.
+3. **windows** — loads the x64 MSVC developer environment (CrispASR's CMake
+   build needs `cl.exe` so Ninja targets MSVC rather than a GNU toolchain from
+   `PATH`), builds the NSIS installer, silently installs it into a temp folder
+   on the runner to verify `soundify-desktop.exe` plus the runtime DLLs, and
+   uploads the installer.
 4. **publish** — downloads both artifact sets, generates a single `latest.json`
    containing the `linux-x86_64` AppImage entry and `windows-x86_64` installer
    entry (SHA-256 and size computed from the built files), creates the GitHub
