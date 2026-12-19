@@ -494,6 +494,17 @@ fn install_linux_appimage(downloaded: &Path, destination: &Path) -> Result<(), S
     result
 }
 
+/// NSIS silent install, update mode, then relaunch the app from the installer.
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_installer_args() -> [&'static str; 3] {
+    ["/S", "/UPDATE", "/R"]
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_install_message(version: &str) -> String {
+    format!("Soundify {version} installer started; the app will relaunch when it finishes.")
+}
+
 fn install_update_sync(version: &str, path: &Path) -> Result<UpdateInstall, String> {
     if !path.is_file() {
         return Err(format!(
@@ -519,21 +530,16 @@ fn install_update_sync(version: &str, path: &Path) -> Result<UpdateInstall, Stri
 
     #[cfg(target_os = "windows")]
     {
-        let status = std::process::Command::new(path)
-            .args([
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/NORESTART",
-                "/CLOSEAPPLICATIONS",
-            ])
-            .status()
+        // The NSIS installer closes this process, replaces files, and relaunches
+        // the app itself (`/R`). Do not wait for it here: the current process
+        // may be terminated before the child exits.
+        std::process::Command::new(path)
+            .args(windows_update_installer_args())
+            .spawn()
             .map_err(|error| format!("could not run the update installer: {error}"))?;
-        if !status.success() {
-            return Err(format!("the update installer exited with {status}"));
-        }
         Ok(UpdateInstall {
-            restart_required: true,
-            message: format!("Soundify {version} is installed. Restart to use it."),
+            restart_required: false,
+            message: windows_update_install_message(version),
         })
     }
 
@@ -1284,6 +1290,24 @@ mod tests {
             0
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_update_installer_uses_nsis_silent_update_flags() {
+        assert_eq!(windows_update_installer_args(), ["/S", "/UPDATE", "/R"]);
+    }
+
+    #[test]
+    fn windows_update_installer_lets_nsis_relaunch_the_app() {
+        let message = windows_update_install_message("0.2.0");
+        assert!(
+            message.contains("0.2.0"),
+            "message should name version: {message}"
+        );
+        assert!(
+            message.contains("relaunch"),
+            "message should explain the app relaunches after installing: {message}"
+        );
     }
 
     #[test]

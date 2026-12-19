@@ -21,7 +21,7 @@ The app updates itself from **GitHub Releases**. One release publishes
 
 | Platform | Artifact | Install/update |
 |---|---|---|
-| Windows | `Soundify-Setup-<ver>.exe` (Inno Setup) and/or portable zip | Download, verify, run installer silently, relaunch |
+| Windows | `Soundify_<ver>_x64-setup.exe` (NSIS, current-user install) | Download, verify, run installer silently; NSIS stops the running app, installs, and relaunches it |
 | Linux | `Soundify_<ver>_amd64.AppImage` and `Soundify_<ver>_amd64.deb` | Replace the AppImage in place (keeping `.previous` as rollback); deb upgrades through the package manager |
 | Android | `Soundify-<ver>-arm64.apk` | Download, verify, launch the package installer (user confirms) |
 
@@ -53,8 +53,9 @@ The app:
 6. blocks “Restart to update” while a mix, separation, transcription or other
    active job is running;
 7. on Linux replaces the current AppImage atomically and keeps the old one as
-   `<name>.previous` for rollback; on Windows launches the installer silently
-   and requires a restart; then relaunches the app.
+   `<name>.previous` for rollback; on Windows launches the NSIS installer
+   detached with `/S /UPDATE /R` so it can close the app, replace it, and
+   relaunch after installation.
 
 ## Packaging Linux bundles
 
@@ -86,7 +87,28 @@ The verifier extracts each bundle and checks the binary/library `NEEDED`
 entries, relative `$ORIGIN` runpaths, CrispASR/GGML libraries and the
 GStreamer asset plugin.
 
-## Automated Linux releases
+## Packaging the Windows installer
+
+From `apps/desktop` on Windows (or `./scripts/build-windows.ps1` from the repo
+root):
+
+```powershell
+npm run tauri -- build --bundles nsis
+```
+
+The app itself is Rust/Tauri; FFmpeg and FFprobe are required system tools
+(`ffmpeg`/`ffprobe` on `PATH`, or `SOUNDIFY_FFMPEG`/`SOUNDIFY_FFPROBE` pointing
+at them). They are not bundled into the installer.
+
+`tauri.windows.conf.json` runs `scripts/stage-windows-runtime.rs` as
+`beforeBundleCommand` after Cargo has built CrispASR. It copies `crispasr.dll`
+and the `ggml*.dll` runtime files from the CrispASR build tree next to
+`soundify-desktop.exe`. The NSIS installer hook (`windows-hooks.nsh`) installs
+those DLLs beside the executable after stopping a running copy of the app, and
+`bundleVCRuntime` includes the Visual C++ runtime. The installer is written to
+`src-tauri/target/release/bundle/nsis/Soundify_<ver>_x64-setup.exe`.
+
+## Automated releases
 
 `.github/workflows/release.yml` runs when a `v*` tag is pushed, or manually via
 **Actions → Release → Run workflow** with an existing tag. It:
@@ -94,11 +116,15 @@ GStreamer asset plugin.
 1. **validate** — checks the tag is `vMAJOR.MINOR.PATCH` and runs
    `cargo run -p soundify-release -- check-version --tag <tag> --root .`.
 2. **linux** — installs WebKitGTK/GTK/`patchelf`, builds the frontend, runs
-   `npm run tauri -- build --bundles deb appimage`, verifies both bundles,
-   generates `latest.json` with the `linux-x86_64` AppImage entry (SHA-256 and
-   size computed from the built file) and uploads the release assets.
-3. **publish** — creates the GitHub Release if needed, uploads the AppImage
-   and deb, then uploads `latest.json` last.
+   `npm run tauri -- build --bundles deb appimage`, verifies both bundles and
+   uploads the AppImage and deb.
+3. **windows** — builds the NSIS installer, silently installs it into a temp
+   folder on the runner to verify `soundify-desktop.exe` plus the runtime DLLs,
+   and uploads the installer.
+4. **publish** — downloads both artifact sets, generates a single `latest.json`
+   containing the `linux-x86_64` AppImage entry and `windows-x86_64` installer
+   entry (SHA-256 and size computed from the built files), creates the GitHub
+   Release if needed, uploads the installers first and `latest.json` last.
 
 Generate or validate a manifest locally with the release tool:
 
@@ -106,13 +132,14 @@ Generate or validate a manifest locally with the release tool:
 # Check versions match a tag
 cargo run -p soundify-release -- check-version --tag v0.1.0 --root .
 
-# Build a manifest for an existing AppImage
+# Build a manifest for existing Linux and Windows artifacts
 cargo run -p soundify-release -- manifest \
   --version 0.1.0 \
   --tag v0.1.0 \
   --repository root-1412/Soundify \
   --notes "Soundify 0.1.0" \
   --asset "linux-x86_64=apps/desktop/src-tauri/target/release/bundle/appimage/Soundify_0.1.0_amd64.AppImage" \
+  --asset "windows-x86_64=apps/desktop/src-tauri/target/release/bundle/nsis/Soundify_0.1.0_x64-setup.exe" \
   --output latest.json
 ```
 
@@ -124,11 +151,13 @@ GitHub Actions (`.github/workflows/ci.yml`):
    and Windows.
 2. **asr** — format, clippy and tests for `crates/soundify-asr`.
 3. **web** — desktop frontend tests and Vite build.
-4. **desktop** — WebKitGTK/Soup/GTK checks, bundle verifier compile and clippy
-   for the Tauri shell.
+4. **desktop** — WebKitGTK/Soup/GTK checks, Linux bundle verifier compile and
+   clippy for the Tauri shell.
+5. **desktop-windows** — clippy, tests and checks for the Windows Tauri shell,
+   and compiles/tests the Windows runtime staging script.
 
-Windows and Android release jobs are not wired yet; add them to
-`.github/workflows/release.yml` once their installers are validated.
+The Android release job is not wired yet; add it to
+`.github/workflows/release.yml` once its APK pipeline is validated.
 
 ## Signing
 

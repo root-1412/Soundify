@@ -107,3 +107,38 @@ jobs:
         run: |
           rustc -D warnings scripts/verify-linux-bundle.rs -o /tmp/verify-linux-bundle
           rustc -D warnings scripts/stage-linux-runtime.rs -o /tmp/stage-linux-runtime
+
+  desktop-windows:
+    name: Desktop shell (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy -- -D warnings
+      - name: Test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+      - name: Check
+        working-directory: apps/desktop/src-tauri
+        run: cargo check
+      - name: Compile Windows bundle helper script
+        working-directory: apps/desktop
+        run: |
+          rustc -D warnings --edition 2021 scripts/stage-windows-runtime.rs -o "$env:RUNNER_TEMP\stage-windows-runtime.exe"
+          rustc -D warnings --edition 2021 --test scripts/stage-windows-runtime.rs -o "$env:RUNNER_TEMP\stage-windows-runtime-tests.exe"
+          & "$env:RUNNER_TEMP\stage-windows-runtime-tests.exe"

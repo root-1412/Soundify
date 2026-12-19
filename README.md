@@ -89,10 +89,13 @@ rustc scripts/verify-linux-bundle.rs -o /tmp/verify-linux-bundle
 ```
 
 Pushing a `vMAJOR.MINOR.PATCH` tag (or manually running the **Release**
-workflow with an existing tag) builds and verifies the Linux bundles, generates
-`latest.json`, and publishes them to GitHub Releases. The in-app updater checks
+workflow with an existing tag) builds and verifies the Linux bundles and the
+Windows NSIS installer, generates a single `latest.json` with both platform
+assets, and publishes them to GitHub Releases. The in-app updater checks
 `https://github.com/root-1412/Soundify/releases/latest/download/latest.json`.
-See `docs/release.md` for the release tool and manual commands.
+Windows users need system `ffmpeg`/`ffprobe` on `PATH` (or `SOUNDIFY_FFMPEG`/
+`SOUNDIFY_FFPROBE`); see `docs/windows-build.md`. See `docs/release.md` for the
+release tool and manual commands.
 
 ## Run the Android app
 

@@ -1,25 +1,35 @@
 # Building Soundify for Windows
 
-The desktop shell is Tauri v2 + a system WebView, so the Windows build is small
-and does not need an Electron/JVM runtime.
+Soundify's desktop app is Rust + Tauri v2 with a system WebView2 runtime.
+FFmpeg/FFprobe remain separate system tools (not bundled), keeping the
+installer small.
 
-## Recommended: build inside Windows
-
-Requirements on the Windows machine:
+## Requirements on the Windows machine
 
 - **Windows 10/11 x64**
-- **Rust** (rustup, stable)
+- **Rust** (rustup, stable, MSVC toolchain)
 - **Node.js 20+**
-- **Microsoft C++ Build Tools** (Desktop development with C++)
+- **Microsoft C++ Build Tools** (Desktop development with C++) and CMake
 - **WebView2 runtime** (preinstalled on Windows 11; install the Evergreen
   runtime on Windows 10)
+- **FFmpeg and FFprobe** on `PATH`, or set `SOUNDIFY_FFMPEG` and
+  `SOUNDIFY_FFPROBE` to their executable paths. The app's preflight check
+  reports a missing FFmpeg/FFprobe and blocks decode/export until it is
+  available.
 
-Then:
+## Build and package
+
+From PowerShell at the repository root:
 
 ```powershell
-cd apps\desktop
+.\scripts\build-windows.ps1
+```
+
+Or from `apps\desktop`:
+
+```powershell
 npm install
-npm run tauri build
+npm run tauri -- build --bundles nsis
 ```
 
 Outputs:
@@ -29,61 +39,51 @@ apps\desktop\src-tauri\target\release\soundify-desktop.exe
 apps\desktop\src-tauri\target\release\bundle\nsis\Soundify_<version>_x64-setup.exe
 ```
 
-`bundle.active` is currently `false` in `tauri.conf.json`, so only the `.exe`
-is produced. Enable bundling (and add a license/icon) when the installer is
-wanted.
+The NSIS installer installs per-user (`currentUser`) and bundles the CrispASR
+runtime DLLs next to `soundify-desktop.exe`:
 
-## Portable folder
+- `crispasr.dll`
+- `ggml.dll`
+- `ggml-base.dll`
+- `ggml-cpu.dll`
 
-A portable build needs:
+`tauri.windows.conf.json` runs `scripts/stage-windows-runtime.rs` before
+bundling to copy those DLLs from the CrispASR build tree into
+`src-tauri\target\release`; `windows-hooks.nsh` packs them into the installer
+and removes them on uninstall. `bundleVCRuntime` includes the Visual C++
+runtime DLLs.
 
-```
-Soundify\
-  soundify-desktop.exe
-  dist\                 (frontend built by `npm run build`)
-  onnxruntime.dll       (only when the separation engine is wired into the UI)
-```
+The app itself does not download models. Use the Models page to import or
+install the models you want. Transcription runs through CrispASR; ONNX Runtime
+is not part of this desktop build.
 
-WebView2 is a system component; the app does not ship it. The model file is not
-bundled — the app links to the model page and imports the file the user
-downloads.
+## Updates
 
-## ONNX Runtime DLL
+The app checks:
+`https://github.com/root-1412/Soundify/releases/latest/download/latest.json`
 
-`ort` downloads the ONNX Runtime binaries during the build (`download-binaries`
-feature). For a portable build, copy `onnxruntime.dll` next to the executable.
-For the CLI, the same rule applies:
+When a new version is published, the header offers an update button. Download
+and install are separate clicks; on Windows the updater launches the NSIS
+installer detached with `/S /UPDATE /R`, so NSIS closes the running app,
+replaces it, and relaunches Soundify. The updater refuses to restart while a
+mix, separation, transcription, or export job is active.
 
-```powershell
-cargo build --release -p soundify-cli
-copy target\release\onnxruntime.dll target\release\
-```
+## Manual VM checklist
 
-When packaging the app, bundle the DLL in the installer so the engine works
-without a separate download.
-
-## Cross-compiling from Linux
-
-Not recommended for the first pass: Tauri's Windows bundler and WebView2
-integration are happiest when built on Windows. Use the Windows VM.
-
-## VM test checklist
-
-1. Launch the app; the device panel should show the VM's CPU/RAM.
-2. Click **Open install page**; the browser opens the model page.
-3. Download `bandit-v2-multi-int8.onnx`.
-4. Click **Add model file**, choose the download; the app verifies the SHA-256
-   and lists the model as installed.
-5. Remove the model and re-import it to test the store.
-6. Check the app does not request admin rights and runs from a normal user
-   account.
-7. If the separation engine is wired in: pick a WAV, run it, and check the four
-   outputs.
+1. Launch the installed app from the Start menu; the device panel should show
+   the VM's CPU/RAM.
+2. Confirm `ffmpeg -version` and `ffprobe -version` work, or set
+   `SOUNDIFY_FFMPEG`/`SOUNDIFY_FFPROBE`; verify preflight reports a missing
+   tool when it is absent.
+3. Run Studio/Mixer or Transcribe on a small file and confirm the result and
+   export work.
+4. Check the Models page can import a local model and verify its SHA-256.
+5. Run **Check updates**; verify it reports up to date or offers the newer
+   version from `latest.json`.
+6. Check the app runs from a normal user account without admin rights.
 
 ## Notes
 
-- The update check points at a GitHub `latest.json`; without a release feed it
-  reports an error only when the user clicks **Check updates** (the automatic
-  check is silent). A private/local feed can be used later.
-- The Android build is a separate milestone; the Windows build does not include
-  the Android shell.
+- Cross-compiling from Linux is not supported for the Windows NSIS bundle;
+  build on Windows (CI runs on `windows-latest`).
+- Android is a separate milestone.

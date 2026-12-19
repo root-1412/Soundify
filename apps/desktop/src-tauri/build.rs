@@ -22,6 +22,7 @@ fn main() {
         // `beforeBundleCommand` (scripts/stage-linux-runtime.rs), after Cargo
         // has definitely finished building CrispASR.
         if let Some(profile_dir) = profile_dir() {
+            println!("cargo:rustc-link-search=native={}", profile_dir.display());
             copy_runtime_libraries(&profile_dir, &profile_dir);
         }
     }

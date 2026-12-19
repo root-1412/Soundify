@@ -81,39 +81,99 @@ jobs:
       - name: Verify Linux bundles
         working-directory: apps/desktop
         run: /tmp/verify-linux-bundle
+      - name: Stage Linux release assets
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          assets="$RUNNER_TEMP/linux-assets"
+          mkdir -p "$assets"
+          cp "apps/desktop/src-tauri/target/release/bundle/appimage/Soundify_${VERSION}_amd64.AppImage" "$assets/"
+          cp "apps/desktop/src-tauri/target/release/bundle/deb/Soundify_${VERSION}_amd64.deb" "$assets/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: ${{ runner.temp }}/linux-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Build Windows installer
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build NSIS installer
+        working-directory: apps/desktop
+        run: npm run tauri -- build --bundles nsis
+      - name: Verify installer and bundled runtime DLLs
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          $installer = "apps\desktop\src-tauri\target\release\bundle\nsis\Soundify_${env:VERSION}_x64-setup.exe"
+          if (-not (Test-Path $installer)) { throw "Missing NSIS installer: $installer" }
+          $installDir = Join-Path $env:RUNNER_TEMP "soundify-install"
+          $process = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Silent install failed with exit code $($process.ExitCode)" }
+          foreach ($file in @("soundify-desktop.exe", "crispasr.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll")) {
+            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app is missing $file" }
+          }
+          $assets = Join-Path $env:RUNNER_TEMP "windows-assets"
+          New-Item -ItemType Directory -Force -Path $assets | Out-Null
+          Copy-Item $installer (Join-Path $assets "Soundify_${env:VERSION}_x64-setup.exe")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/windows-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [validate, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: release-assets/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: release-assets/windows
       - name: Generate latest.json
         shell: bash
         env:
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          assets="$RUNNER_TEMP/release-assets"
-          mkdir -p "$assets"
-          cp "apps/desktop/src-tauri/target/release/bundle/appimage/Soundify_${VERSION}_amd64.AppImage" "$assets/"
-          cp "apps/desktop/src-tauri/target/release/bundle/deb/Soundify_${VERSION}_amd64.deb" "$assets/"
           cargo run --quiet -p soundify-release -- manifest \
             --version "$VERSION" \
             --tag "$TAG" \
             --repository "${{ github.repository }}" \
             --notes "Soundify ${VERSION}" \
-            --asset "linux-x86_64=$assets/Soundify_${VERSION}_amd64.AppImage" \
-            --output "$assets/latest.json"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-release
-          path: ${{ runner.temp }}/release-assets/*
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    name: Publish GitHub Release
-    needs: [validate, linux]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux-release
-          path: release-assets
+            --asset "linux-x86_64=release-assets/linux/Soundify_${VERSION}_amd64.AppImage" \
+            --asset "windows-x86_64=release-assets/windows/Soundify_${VERSION}_x64-setup.exe" \
+            --output release-assets/latest.json
       - name: Publish release
         shell: bash
         env:
@@ -131,8 +191,9 @@ jobs:
           fi
           # Upload the installers first so latest.json never points at a missing asset.
           gh release upload "$TAG" \
-            "release-assets/Soundify_${VERSION}_amd64.AppImage" \
-            "release-assets/Soundify_${VERSION}_amd64.deb" \
+            "release-assets/linux/Soundify_${VERSION}_amd64.AppImage" \
+            "release-assets/linux/Soundify_${VERSION}_amd64.deb" \
+            "release-assets/windows/Soundify_${VERSION}_x64-setup.exe" \
             --repo "$REPOSITORY" \
             --clobber
           gh release upload "$TAG" release-assets/latest.json \
